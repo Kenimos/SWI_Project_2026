@@ -7,6 +7,10 @@
 #   3. the ADR-006 architecture conformance rule still holds.
 #
 # The runner is Linux, so shell scripts must have LF endings - see .gitattributes.
+#
+# Action versions: the first run of this workflow (run #1) warned that checkout@v4
+# and setup-dotnet@v4 target the deprecated Node.js 20 and were being forced onto
+# Node.js 24, so both were raised to their current majors.
 name: CI
 
 on:
@@ -20,10 +24,10 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
