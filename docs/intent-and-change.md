@@ -61,7 +61,7 @@ We do not know yet whether pricing/payment will be part of the project scope or 
 
 ## C08 / CR-01 — Controlled Change Card: releasing the spot on a no-show
 
-**Card status:** PROPOSED. The decision below is the author's proposal; it becomes valid only after review (see *Peer reviewer*).
+**Card status:** ACCEPTED. Proposed by Jan Ječmínek on 27 Nov 2026, reviewed and accepted by Robin Tokarský on 29 Nov 2026 (see *Peer reviewer* and *Decision*). Implementation and acceptance tests follow in C09.
 
 **Request source and concrete project need:**
 Parking manager (role `Approver`): "When a driver with a confirmed reservation does not arrive, the spot stays blocked until the end of the reservation and I cannot offer it to anyone else." Benefit: better use of limited capacity, which is exactly the situation of future pressure Q (peak, few spots).
@@ -122,10 +122,10 @@ We went from AC-02/AC-04 to the owner of the decision (`ReservationService`, ADR
 
 **Inaction consequences / feasible compensation:** without the change, a no-show spot stays blocked until `end` and nobody can release it, because Cancel after `start` is forbidden and the Approver has no way to intervene. At peak times (pressure Q) this directly reduces capacity.
 
-**Peer reviewer and challenged assumption:** *to be filled in by the reviewer:* Robin Tokarský. Challenge mainly: (1) is `G = 15 min` acceptable for the manager? (2) is it enough that `NO_SHOW` is written to the DB lazily, or is a proactive state required?
+**Peer reviewer and challenged assumption:** Robin Tokarský, 29 Nov 2026. Challenged assumption: the card treats the no-show deadline and check-in as independent, but BR-07 lets check-in fail with `spot_unavailable` while the deadline keeps running. If reservation A [10:00, 12:00) checks in at 10:05 and its driver leaves without check-out, the spot stays `OCCUPIED` — ADR-007 deliberately does not model overstay. Reservation B [12:00, 14:00) is then refused at 12:05 with `spot_unavailable` and becomes `NO_SHOW` at 12:15 although its driver did arrive. Option A therefore penalizes a driver for another driver's missing check-out. On the author's own questions: (1) `G = 15 min` is acceptable as a default while it stays configurable; (2) lazy writing is sufficient, because AC-04 measures availability, which the predicate decides.
 
 **Decision ACCEPT / REJECT / DEFER / NO_CHANGE, owner, date, reason:**
-PROPOSED: **ACCEPT, option A**. Owner: Jan Ječmínek, 27 Nov 2026. Reason: it meets all AC with the smallest change in the existing owner of the decision. It reuses the proven lazy-expiry pattern of REQ-08 and adds no new operational process. The limitation of option A (the stored state is updated only on access) is acceptable, because availability is decided by the predicate, not by the stored state. *The reviewer confirms the final decision.*
+**ACCEPT, option A.** Owner: Jan Ječmínek, 27 Nov 2026. Confirmed by reviewer Robin Tokarský, 29 Nov 2026. Reason: it meets all AC with the smallest change in the existing owner of the decision. It reuses the proven lazy-expiry pattern of REQ-08 and adds no new operational process. The limitation of option A (the stored state is updated only on access) is acceptable, because availability is decided by the predicate, not by the stored state. The reviewer accepts option A as proposed; the check-in/no-show interaction raised above is recorded as a known limitation instead of an extra acceptance condition, so the scope of C09 does not change.
 
 **If ACCEPT: smallest change and acceptance tests to perform in C09:**
 1. `ReservationState.NoShow` and configuration `Reservations:NoShowGraceMinutes` (no migration, `CheckedInAt` already exists).
@@ -146,3 +146,5 @@ PROPOSED: **ACCEPT, option A**. Owner: Jan Ječmínek, 27 Nov 2026. Reason: it m
 **If NO_CHANGE/REJECT:** N/A.
 
 **Open uncertainty and next trigger:** the value of `G` (to be confirmed with the manager). If a requirement appears for reservation reports by stored state or for a no-show notification, reconsider option B.
+
+**Known limitation recorded by the reviewer (29 Nov 2026):** a reservation whose check-in is refused with `spot_unavailable`, because the previous driver of the same spot never checked out, still becomes `NO_SHOW` at `start + G`. This follows from ADR-007 not modelling overstay and is outside the acceptance conditions of CR-01; it is to be carried into the C09 release record as a known limitation. Trigger: the first real occurrence, or any requirement to model overstay, reopens it as a change of its own — either a guard that suppresses no-show after a check-in refused for `spot_unavailable`, or a forced check-out available to the Approver.

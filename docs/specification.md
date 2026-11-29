@@ -913,5 +913,5 @@ stateDiagram-v2
 | Reservation state diagram vs. OP-07 | ☑ | Added transition `CONFIRMED → COMPLETED`; `COMPLETED` is terminal for Cancel as well. |
 | Authorization vs. code | ☑ | Section 0 matches `IsReservationOwnerDriverAsync` / `IsActiveApproverAsync` in `ReservationService`. |
 
-**Revision v0.2.1:** prepared by Jan Ječmínek on 27 Nov 2026, reviewed in PR `fix/spot-state-audit` (the reviewer adds their name when approving the PR).
+**Revision v0.2.1:** prepared by Jan Ječmínek on 27 Nov 2026, reviewed in PR `fix/spot-state-audit` by Robin Tokarský, 29 Nov 2026 (merge commit `eee5953`).
 
