@@ -225,7 +225,7 @@ Structure follows the template of the C09 assignment.
 | ADR | **N/A** — the decision owner stays `ReservationService` (ADR-006) and the occupancy model stays as in ADR-007; the change needed no new architectural decision |
 | Notification Service | **N/A** — no write path to it exists; the boundary is only defined |
 
-**Peer review: reviewer, challenged assumption, disposition:** the Change Card was peer-reviewed in C08 by Robin Tokarský — challenged assumption: the card treated the no-show deadline and check-in as independent, although a check-in refused with `spot_unavailable` still runs into the deadline; disposition ACCEPT with that limitation recorded and given a trigger. **The C09 diff itself has not been peer-reviewed yet: NOT RUN.** Next action: the pull request from `feature/c09-no-show`, reviewer Jan Ječmínek or Marek Šikula, who compares the diff against AC-01 to AC-05, the failure paths and the two changed existing tests.
+**Peer review: reviewer, challenged assumption, disposition:** the Change Card was peer-reviewed in C08 by Robin Tokarský — challenged assumption: the card treated the no-show deadline and check-in as independent, although a check-in refused with `spot_unavailable` still runs into the deadline; disposition ACCEPT with that limitation recorded and given a trigger. **The C09 diff was peer-reviewed after the merge by Jan Ječmínek on 29 Nov 2026: APPROVE**, see *C09 — Peer review of the diff* below.
 
 **Executed checks.** One run of the whole suite, 29 Nov 2026, by Robin Tokarský. Code of commit `998a1c8` on `feature/c09-no-show` (implementation `73d5361`; the documentation commit that carries this record came afterwards and changes no code). Environment: WSL2 Ubuntu on Windows, .NET SDK 8.0.425, SQLite. Commands and exit codes: `dotnet test tests/ParkingReservation.Api.Tests` → `Passed! Failed: 0, Passed: 74, Skipped: 0`, exit code 0; `bash scripts/check-architecture-conformance.sh` → `Architecture conformance passed`, exit code 0. Zero failures in that run is what makes every single verdict below a PASS. Expected values were fixed in the Change Card before the implementation and were not derived from the code.
 
@@ -269,6 +269,7 @@ One incident during this work is worth recording, because it is the mirror image
 4. `G = 15 min` is an agreed default, not an agreed business rule; the value is still to be confirmed with the parking manager.
 5. No dependency lock file and no artifact version stamping, as described above. The CI workflow pins its actions by major version only, so a future patch of `checkout` or `setup-dotnet` is picked up without review — the usual trade-off against pinning by commit SHA.
 6. `SpotLocks` remains single-process (ADR-006), so none of this holds across multiple application instances. Unchanged by this release and documented, not newly introduced.
+7. *(added by the C09 peer review)* CR-01 assumes that the Approver records a check-in for every vehicle that arrives. A forgotten check-in turns the reservation into a no-show at `start + G` while the car is on the spot, and the spot can then be confirmed for someone else. Accepted as an operational assumption for v0.3. Owner: Jan Ječmínek. Trigger: a report of two vehicles assigned to one spot, or check-in being done after the fact.
 
 **Release decision READY/CONDITIONAL/HOLD, owner, rationale:**
 
@@ -276,8 +277,43 @@ One incident during this work is worth recording, because it is the mirror image
 
 Rationale: every accepted acceptance condition and the whole regression basis were executed against a real database boundary with committed-state verification, and all of them passed; CI has run and passed twice on the pull request; the schema and the interface are backward compatible and no deployment step is needed. The decision is not READY because two pieces of evidence the C09 Definition of Done requires still do not exist:
 
-1. the C09 diff has not been peer-reviewed (pull request pending);
+1. ~~the C09 diff has not been peer-reviewed~~ — **satisfied.** Reviewed by Jan Ječmínek on 29 Nov 2026, disposition APPROVE (see *C09 — Peer review of the diff*);
 2. ~~the CI workflow has never run~~ — **satisfied.** Runs #1 and #2 both passed, the second one after the action versions were raised (see above). Later runs of the same unchanged workflow are repetitions of this evidence, not new evidence;
 3. no independent clean checkout by another member has been done (NOT RUN).
 
 The tag `v0.3.0` is applied to the merge commit `14bf633`, so that part of the gate is closed; it becomes READY when the two outstanding items above produce a passing result. It becomes HOLD if CI comes back red, if the clean checkout needs anything not written in the README, or if the team decides to address residual risk 3 inside C09 instead of as a follow-up change.
+
+### C09 — Peer review of the diff
+
+Reviewer: **Jan Ječmínek**, 29 Nov 2026. Scope: the merged diff `eee5953..14bf633` (implementation `73d5361`, tests, spec Baseline v0.3, README, CI workflow, release record). The review was done after the merge, because pull request #6 was merged before the review; the release decision stayed CONDITIONAL until now, so nothing was released on an unreviewed diff.
+
+Method: the diff was read against AC-01 to AC-05 of the Change Card, the failure paths of OP-07 and the two changed existing tests. On `14bf633` the suite and the conformance script were re-run locally (macOS, .NET SDK 8): `dotnet test tests/ParkingReservation.Api.Tests` → 74 passed, 0 failed; `bash scripts/check-architecture-conformance.sh` → passed.
+
+| # | Checked | Result |
+|---|---|---|
+| 1 | Blocking predicate | `r.StartTime > now - G` is the same as `now < start + G`. At exactly `start + G` the reservation no longer blocks, which matches the `>=` of the check-in guard and of REQ-08. Correct |
+| 2 | Concurrency | Check-in, Confirm and Approve on the same spot take the same `SpotLocks` lock, so no-show detection and an overlapping Confirm cannot interleave. Correct for the single-instance baseline (ADR-006) |
+| 3 | Order of checks in check-in | the window check comes before the no-show check, as the v0.3 OP-07 addendum specifies. Correct |
+| 4 | Changed test `Check_in_only_inside_reservation_window` | accepted. The narrowing of the successful check-in to `[start, start + G)` was already in the Impact Matrix of the card (Spec/BR/state row). The sentence in AC-05 that the existing tests do not change was an overstatement by the card's author; an erratum was added under the AC table of the card |
+| 5 | Changed test `Availability_overlapping_confirmed_reservation_is_unavailable` | accepted. A latent defect of the test (wall clock with a fixture dated in the past), only revealed by BR-08 |
+| 6 | Stored state after the window | a reservation whose first check-in attempt comes at or after `end`, or never comes, stays stored as `CONFIRMED`. No change: covered by residual risk 2 and by the option A decision |
+| 7 | **Challenged assumption** | CR-01 assumes that every arriving vehicle is checked in by the Approver. If a check-in is forgotten, the spot is released while the car is on it. Disposition: accepted for v0.3 as an operational assumption, recorded as residual risk 7 with an owner and a trigger |
+| 8 | Residual risk 3 (overstay → no-show) | **decision: a follow-up change (CR-02) after C09**, not a guard inside C09. C09 stays the smallest approved change; the limitation keeps its test and its trigger in the card |
+
+**Disposition: APPROVE.** Item 1 of the release gate is satisfied. The release decision itself stays with its owner (Robin Tokarský); the only missing evidence for READY is the independent clean checkout (item 3).
+
+## Review of PR #4 — findings R-01 to R-06 and disposition (29 Nov 2026)
+
+Robin Tokarský reviewed and merged PR #4 (merge `eee5953`) with six findings, none blocking. Disposition by Jan Ječmínek, the author of the audit fixes. The fixes land on `main` after `v0.3.0`: the `v0.3.0` artifact is unchanged and the fixes go into the next release.
+
+| ID | Finding | Verified | Disposition | Closure evidence |
+|---|---|---|---|---|
+| R-01 | The `ParkingSpot.IsActive` setter wrote `State` in `Domain/ParkingSpot.cs`, which the conformance script could not see (its regex required `x.State =`). The setter also switched `Occupied` straight to `OutOfService`, which OP-06/REQ-10 forbid | VERIFIED (only tests used the setter) | ACCEPT, fixed: `IsActive` is read-only, tests set `State` directly, and the script also detects a bare `State =` assignment in entity code (`Contracts/` excluded: result DTO initializers) | script exit 0 on the clean tree, exit 1 with the old setter planted back; full suite passes |
+| R-02 | The OP-02 addendum contradicted itself ("for the interval" vs. "OCCUPIED as stored"): a future interval on an occupied spot returned `state: Occupied`, `available: true` | VERIFIED | ACCEPT, fixed: one method `GetSpotStateForIntervalAsync` decides both the reported state and availability (`available` = state is `FREE`); spec wording corrected with verification examples | `Area_reports_occupied_only_for_an_interval_containing_now` (3 cases; on the old code 2 of them fail: `Occupied` instead of `Reserved` and `Free`) |
+| R-03 | The backfill of migration `SpotStateSingleSourceAndCheckIn` compares against `strftime('now')`, so its result depends on when it runs | VERIFIED | ACCEPT as a known limitation, no code change: the migration is released in `v0.3.0` and already applied on the members' databases, and changing an applied migration would make databases diverge. Only rows with an `Occupied` spot at migration time are affected (development data) | this record, ADR-007 status |
+| R-04 | `Down()` of the same migration is lossy | VERIFIED | ACCEPT as a known limitation: `Down()` restores `IsActive` from `OutOfService`, but `Reserved` cannot come back (it is no longer stored) and `Completed`/`NoShow` values stay, which older code cannot read. Rolling the schema back below this migration needs a manual data rewrite and **has not been tested** | this record, ADR-007 status |
+| R-05 | Defect counts did not match: spec §6 said five, the evidence lists D-01 to D-10 | VERIFIED | ACCEPT, fixed: spec §6 now says ten defects, five behavior defects in the code (D-01 to D-05) and five in specification, time handling, tooling and documentation (D-06 to D-10) | `docs/specification.md` section 6 |
+| R-06 | Section 3d stood before 3c in the specification | VERIFIED | ACCEPT, fixed: 3c (Cancel) now comes before 3d (Confirm/Approve); names unchanged, so existing references stay valid | `docs/specification.md` section 3 |
+
+Verification after the fixes: `dotnet test tests/ParkingReservation.Api.Tests` → **77 passed, 0 failed** (3 new cases for R-02); conformance script passed.
+

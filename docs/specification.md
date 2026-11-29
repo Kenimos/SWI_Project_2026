@@ -445,24 +445,6 @@ Notes:
 - The `CONFIRMED → NO_SHOW` edge is drawn on the check-in attempt because that is when the state is written (lazy detection, BR-08). The Reservation stops blocking the spot at `start + G` whether or not anybody touches it, so a Reservation may be stored as `CONFIRMED` and not be blocking.
 - v0.1 (without `RequiresApproval`) corresponds exactly to the `DRAFT --> CONFIRMED` edge above — nothing changes for those spots.
 
-### 3d. Activity diagram — Confirm/Approve branching (v0.2)
-
-```mermaid
-flowchart TD
-    Start([Start: Confirm request]) --> CheckDraft{State = DRAFT?}
-    CheckDraft -- no --> Reject1[Reject: invalid state]
-    CheckDraft -- yes --> CheckTime{now < start?}
-    CheckTime -- no --> Reject2[Reject: too late]
-    CheckTime -- yes --> CheckActive{Spot active?}
-    CheckActive -- no --> Reject3[Reject: spot inactive]
-    CheckActive -- yes --> CheckApproval{Spot.RequiresApproval?}
-    CheckApproval -- no --> CheckOverlap{Overlaps CONFIRMED?}
-    CheckOverlap -- yes --> Reject4[Reject: overlap]
-    CheckOverlap -- no --> SetConfirmed[State = CONFIRMED]
-    CheckApproval -- yes --> SetPending[State = PENDING_APPROVAL]
-    SetPending -.->|later: Approve, OP-05| ApproveLater[Approver decides Approve/Reject]
-```
-
 ### 3c. Activity diagram — Cancel Reservation
 
 ```mermaid
@@ -492,6 +474,24 @@ The activity diagram shows the idempotent path before the start-time check:
 an already CANCELLED Reservation succeeds without a state change, as
 required by BR-03. A competing Confirm that is persisted first causes the
 Cancel request to be rejected (BR-03).
+
+### 3d. Activity diagram — Confirm/Approve branching (v0.2)
+
+```mermaid
+flowchart TD
+    Start([Start: Confirm request]) --> CheckDraft{State = DRAFT?}
+    CheckDraft -- no --> Reject1[Reject: invalid state]
+    CheckDraft -- yes --> CheckTime{now < start?}
+    CheckTime -- no --> Reject2[Reject: too late]
+    CheckTime -- yes --> CheckActive{Spot active?}
+    CheckActive -- no --> Reject3[Reject: spot inactive]
+    CheckActive -- yes --> CheckApproval{Spot.RequiresApproval?}
+    CheckApproval -- no --> CheckOverlap{Overlaps CONFIRMED?}
+    CheckOverlap -- yes --> Reject4[Reject: overlap]
+    CheckOverlap -- no --> SetConfirmed[State = CONFIRMED]
+    CheckApproval -- yes --> SetPending[State = PENDING_APPROVAL]
+    SetPending -.->|later: Approve, OP-05| ApproveLater[Approver decides Approve/Reject]
+```
 
 ---
 
@@ -747,7 +747,7 @@ TBD — whether Notification Service failure affects approve/reject
 
 ## 6. Baseline v0.2.1 — spot state, check-in/check-out and authorization
 
-**Reason for the revision:** the internal audit of 27 Nov 2026 (`docs/evidence-and-evolution.md`, section *C07 — Internal audit*) found functionality implemented in `eaae325` without a specification (spot management, OUT_OF_SERVICE, check-in/out) and five resulting defects: a reservable out-of-service spot, two different availability rules, a global spot state, a spot locked after rejection, and check-in without a time window. v0.2.1 adds this behavior to the specification and corrects it. OP-01 to OP-05 do not change except for references to BR-06 and BR-07.
+**Reason for the revision:** the internal audit of 27 Nov 2026 (`docs/evidence-and-evolution.md`, section *C07 — Internal audit*) found functionality implemented in `eaae325` without a specification (spot management, OUT_OF_SERVICE, check-in/out) and ten defects in total (D-01 to D-10): five behavior defects in the code (D-01 to D-05: a reservable out-of-service spot, two different availability rules, a global spot state, a spot locked after rejection, and check-in without a time window) and five defects in the specification, time handling, tooling and documentation (D-06 to D-10). v0.2.1 adds this behavior to the specification and corrects it. OP-01 to OP-05 do not change except for references to BR-06 and BR-07.
 
 ### OP-02 — Check Availability *(addendum v0.2.1)*
 
@@ -757,13 +757,22 @@ REQ-02 (v0.2.1 addendum):
 that is physically OCCUPIED is unavailable for an interval that contains
 the current time (BR-07). The per-spot query (OP-02) and the per-area
 query use exactly the same rule; the per-area query also reports the
-spot state for the interval: OUT_OF_SERVICE / OCCUPIED as stored,
-RESERVED if a CONFIRMED Reservation overlaps the interval, else FREE.
+spot state for the interval: OUT_OF_SERVICE as stored; OCCUPIED only when
+the spot is physically occupied now and the interval contains the current
+time; RESERVED if a blocking Reservation overlaps the interval (BR-02,
+BR-08); else FREE. A spot is available exactly when that state is FREE, so
+the reported state and the availability never disagree. (Wording corrected
+on 29 Nov 2026 after the PR #4 review, finding R-02: "OCCUPIED as stored"
+contradicted "for the interval" for a future interval on an occupied spot.)
 
 Verification examples (v0.2.1):
 OUT_OF_SERVICE spot, no reservations → UNAVAILABLE (both queries)
 CONFIRMED [10:00,11:00), area query [10:30,12:00) → UNAVAILABLE, RESERVED
 COMPLETED reservation (checked out) → does not block its remaining interval
+spot OCCUPIED now (10:05, checked in for [10:00,12:00)):
+  area query [10:00,10:30) → UNAVAILABLE, OCCUPIED
+  area query [10:30,11:00) → UNAVAILABLE, RESERVED
+  area query [13:00,14:00) → AVAILABLE, FREE
 ```
 
 ### OP-06 — Manage Parking Areas and Spots

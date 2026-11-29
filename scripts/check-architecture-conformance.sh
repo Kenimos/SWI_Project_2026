@@ -16,6 +16,16 @@ matches=$(grep -rlE "$pattern" backend --include='*.cs' \
 
 violations=$(printf '%s\n' "$matches" | grep -vx "$expected" | sed '/^$/d' || true)
 
+# A bare `State = ...` (no instance prefix) is an assignment inside the entity itself,
+# e.g. a property setter that changes lifecycle state behind the service's back.
+# Contracts/ is excluded: there `State = state` initializes result DTOs, not entities.
+# Property declarations (`State { get; set; } = ...`) do not match the pattern.
+bare_pattern='(^|[^.A-Za-z0-9_])State[[:space:]]*=([^=>]|$)'
+bare=$(grep -rlE "$bare_pattern" backend --include='*.cs' \
+  --exclude-dir=Migrations --exclude-dir=Contracts --exclude-dir=bin --exclude-dir=obj | sort || true)
+bare_violations=$(printf '%s\n' "$bare" | grep -vx "$expected" | sed '/^$/d' || true)
+violations=$(printf '%s\n%s\n' "$violations" "$bare_violations" | sed '/^$/d' | sort -u || true)
+
 if [[ -n "$violations" ]]; then
   printf 'State assignment found outside ReservationService:\n%s\n' "$violations" >&2
   exit 1

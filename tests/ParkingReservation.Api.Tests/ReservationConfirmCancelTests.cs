@@ -48,7 +48,7 @@ public class ReservationConfirmCancelTests : IDisposable
 
     private async Task<ParkingSpot> AddSpotAsync(bool isActive = true, ParkingSpotType type = ParkingSpotType.Standard)
     {
-        var spot = new ParkingSpot { AreaId = _areaId, Type = type, IsActive = isActive };
+        var spot = new ParkingSpot { AreaId = _areaId, Type = type, State = isActive ? ParkingSpotState.Free : ParkingSpotState.OutOfService };
         _db.ParkingSpots.Add(spot);
         await _db.SaveChangesAsync();
         return spot;

@@ -44,7 +44,7 @@ public class ReservationApproveRejectTests : IDisposable
 
     private async Task<ParkingSpot> AddApprovalSpotAsync(bool isActive = true)
     {
-        var spot = new ParkingSpot { AreaId = _areaId, Type = ParkingSpotType.Standard, IsActive = isActive, RequiresApproval = true };
+        var spot = new ParkingSpot { AreaId = _areaId, Type = ParkingSpotType.Standard, State = isActive ? ParkingSpotState.Free : ParkingSpotState.OutOfService, RequiresApproval = true };
         _db.ParkingSpots.Add(spot);
         await _db.SaveChangesAsync();
         return spot;

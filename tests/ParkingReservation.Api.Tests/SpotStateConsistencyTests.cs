@@ -184,6 +184,29 @@ public class SpotStateConsistencyTests : IDisposable
         Assert.Equal(CancelReservationError.InvalidState, (await _service.CancelReservationAsync(reservationId, 1)).Error);
     }
 
+    [Theory] // PR #4 review R-02: OCCUPIED is reported only for an interval containing now
+    [InlineData(0, 30, "Occupied", false)]   // [10:00, 10:30) contains now (10:05)
+    [InlineData(30, 60, "Reserved", false)]  // later part of the checked-in window
+    [InlineData(180, 240, "Free", true)]     // [13:00, 14:00) after the window
+    public async Task Area_reports_occupied_only_for_an_interval_containing_now(
+        int fromMinutes, int toMinutes, string expectedState, bool expectedAvailable)
+    {
+        var spotId = await NewSpotAsync();
+        var reservationId = await ConfirmedAsync(spotId, Ten, Ten.AddHours(2));
+        _clock.UtcNow = Ten.AddMinutes(5);
+        Assert.True((await _service.CheckInAsync(reservationId, 9)).Success);
+
+        var start = Ten.AddMinutes(fromMinutes);
+        var end = Ten.AddMinutes(toMinutes);
+        var area = await _service.CheckAreaAvailabilityAsync(_areaId, start, end);
+        var single = await _service.CheckAvailabilityAsync(spotId, start, end);
+
+        var item = Assert.Single(area.Spots, s => s.SpotId == spotId);
+        Assert.Equal(Enum.Parse<ParkingSpotState>(expectedState), item.State);
+        Assert.Equal(expectedAvailable, item.Available);
+        Assert.Equal(expectedAvailable, single.Available);
+    }
+
     [Fact] // Section 0: times with an offset are stored converted to UTC
     public async Task Create_normalizes_local_time_to_utc()
     {

@@ -49,7 +49,7 @@
 
 **Why:** the internal audit of 27 Nov 2026 showed that a global spot state set by Confirm contradicts a time-bound allocation. Cancelling one reservation released the spot for another one too, and a pending request locked the spot forever. Two independent "active" flags (`IsActive` vs. `OutOfService`) also meant that an out-of-service spot could be reserved. The alternative "derive Occupied purely from reservations as well" was rejected: physical presence is a fact entered by the manager, not something derived from time.
 
-**Status:** Implemented (PR `fix/spot-state-audit`), migration `SpotStateSingleSourceAndCheckIn` with backfill, tests `SpotStateConsistencyTests`. Limitation: overstay after `end` is not modelled.
+**Status:** Implemented (PR `fix/spot-state-audit`), migration `SpotStateSingleSourceAndCheckIn` with backfill, tests `SpotStateConsistencyTests`. Limitation: overstay after `end` is not modelled. Known limitations of the migration (PR #4 review, R-03 and R-04): its backfill depends on the time it runs (`strftime('now')`), and `Down()` cannot restore `Reserved` or make `Completed`/`NoShow` readable for older code; rollback below it needs a manual data rewrite and has not been tested. After the review `IsActive` is read-only, so operability changes only through OP-06 in `ReservationService` (R-01), and the state reported for an interval comes from the same method as availability (R-02).
 
 ## C03 — Architecture Evidence
 
