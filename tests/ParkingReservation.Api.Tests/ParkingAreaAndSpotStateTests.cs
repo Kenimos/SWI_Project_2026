@@ -14,6 +14,7 @@ public class ParkingAreaAndSpotStateTests : IDisposable
     private readonly ReservationService _service;
 
     private static readonly DateTime Now = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan NoShowGrace = TimeSpan.FromMinutes(15);
 
     public ParkingAreaAndSpotStateTests()
     {
@@ -27,7 +28,7 @@ public class ParkingAreaAndSpotStateTests : IDisposable
             new User { Id = 9, Role = UserRole.Approver });
         _db.SaveChanges();
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24));
+        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24), NoShowGrace);
     }
 
     [Fact]

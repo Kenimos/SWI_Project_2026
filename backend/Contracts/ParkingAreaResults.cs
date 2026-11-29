@@ -30,7 +30,10 @@ public enum ParkingSpotOperationError
     OutsideReservationWindow,
 
     /// <summary>OP-07: the spot is out of service or physically occupied by another vehicle.</summary>
-    SpotUnavailable
+    SpotUnavailable,
+
+    /// <summary>OP-07 (v0.3): check-in at or after start + grace period; the reservation is a no-show (BR-08).</summary>
+    NoShow
 }
 
 public record ParkingSpotOperationResult

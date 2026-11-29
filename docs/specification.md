@@ -1,6 +1,6 @@
 # Parking Reservation System — Specification
 
-Status: **Baseline v0.2.1 — corrective revision 27 Nov 2026** (based on Baseline v0.2 approved by the team on 25 Oct 2026; v0.2.1 adds the authorization decision, the parking spot state, OP-06 and OP-07 — see section 6).
+Status: **Baseline v0.3 — 29 Nov 2026** (CR-01: a no-show releases the spot — see section 7). Based on Baseline v0.2.1 of 27 Nov 2026 (authorization decision, parking spot state, OP-06 and OP-07 — section 6), itself based on Baseline v0.2 approved by the team on 25 Oct 2026.
 
 Domain reference: [intent-and-change.md](intent-and-change.md) (Project Frame z C01).
 
@@ -50,6 +50,9 @@ A `ParkingSpot` is *active* exactly when its state is not `OUT_OF_SERVICE` (one 
 
 ### BR-07 — Physical occupancy (v0.2.1)
 The stored spot state reflects only operation and physical presence: `FREE`, `OCCUPIED`, `OUT_OF_SERVICE`. `RESERVED` is never stored; it is a derived view meaning “a `CONFIRMED` Reservation overlaps the queried interval”. Occupancy is bound to one specific `CONFIRMED` Reservation by check-in, allowed only within its interval `[start, end)` on a `FREE` spot. Check-out ends that Reservation (`COMPLETED`), which then no longer blocks the rest of its interval. Confirm, Approve, Cancel, Reject and expiry never change the spot state.
+
+### BR-08 — No-show (v0.3)
+A `CONFIRMED` Reservation blocks its `ParkingSpot` only while it has been checked in, or until `start + G`, where `G` is a configurable grace period (`Reservations:NoShowGraceMinutes`, agreed default 15 min; the value itself is still to be confirmed with the parking manager). From `start + G` on, a Reservation that was never checked in is a **no-show**: it stops blocking the spot for the rest of its interval (OP-02, area availability, OP-03, OP-05) and its check-in is refused. The stored state becomes `NO_SHOW` at the first access that touches the Reservation (lazy detection, the same pattern as the approval window in REQ-08) — availability is decided by the rule above, not by the stored state, so the two never disagree. `NO_SHOW` is terminal, Cancel included. A no-show does not change the spot state: without check-in the spot never became `OCCUPIED`.
 
 ---
 
@@ -416,7 +419,7 @@ flowchart LR
 
 v0.2 addendum: the actor **Approver** and the goal **Approve / Reject Reservation** (OP-05) were added. The other goals and the Driver actor are unchanged from v0.1.
 
-### 3b. Reservation state diagram — v0.2
+### 3b. Reservation state diagram — v0.3
 
 ```mermaid
 stateDiagram-v2
@@ -430,14 +433,16 @@ stateDiagram-v2
     CONFIRMED --> CANCELLED: cancel [per BR-03]
     PENDING_APPROVAL --> CANCELLED: cancel [per BR-03]
     CONFIRMED --> COMPLETED: check-out [after check-in, OP-07 v0.2.1]
+    CONFIRMED --> NO_SHOW: check-in attempt [not checked in, now >= start + G] (BR-08 v0.3)
 ```
 
 Notes:
 - No `confirm`/`approve`/`reject` transition leads from `CONFIRMED`, `CANCELLED`, `REJECTED`, `EXPIRED`; such requests are rejected (OP-03/OP-05).
 - A rejected `confirm`/`approve` (inactive spot, overlap, race, start already reached or passed) does not change the state — the Reservation stays in its original state (`DRAFT` or `PENDING_APPROVAL`).
 - `cancel` of an already `CANCELLED` reservation is an idempotent success without a state change (BR-03); `cancel` on `REJECTED`/`EXPIRED` is rejected (BR-03 v0.2 — nothing left to withdraw).
-- `REJECTED`, `EXPIRED` and `COMPLETED` (v0.2.1) are terminal — no further transition leads from them.
-- Check-in (OP-07) does not change the reservation state; it only records `CheckedInAt` and occupies the spot (BR-07).
+- `REJECTED`, `EXPIRED`, `COMPLETED` (v0.2.1) and `NO_SHOW` (v0.3) are terminal — no further transition leads from them.
+- A successful check-in (OP-07) does not change the reservation state; it only records `CheckedInAt` and occupies the spot (BR-07).
+- The `CONFIRMED → NO_SHOW` edge is drawn on the check-in attempt because that is when the state is written (lazy detection, BR-08). The Reservation stops blocking the spot at `start + G` whether or not anybody touches it, so a Reservation may be stored as `CONFIRMED` and not be blocking.
 - v0.1 (without `RequiresApproval`) corresponds exactly to the `DRAFT --> CONFIRMED` edge above — nothing changes for those spots.
 
 ### 3d. Activity diagram — Confirm/Approve branching (v0.2)
@@ -885,7 +890,8 @@ allowed only before start (BR-03), check-in only from start.
 Assumption / unknown / TBD:
 No-show (a CONFIRMED Reservation without check-in) still blocks the spot
 until end — addressed by Change Request CR-01 (C08,
-docs/intent-and-change.md).
+docs/intent-and-change.md) and resolved in Baseline v0.3: BR-08 and the
+OP-07 addendum in section 7.
 Overstay after end is not modelled: the spot stays OCCUPIED until
 check-out.
 ```
@@ -907,11 +913,70 @@ stateDiagram-v2
 
 | Check | Status | Note |
 |---|---|---|
-| OP-02 vs. availability oblasti | ☑ | Jedna metoda `IsSpotAvailableAsync`, test `Spot_and_area_availability_agree_and_area_reports_reserved`. |
+| OP-02 vs. area availability | ☑ | One method `IsSpotAvailableAsync`, test `Spot_and_area_availability_agree_and_area_reports_reserved`. |
 | BR-06 vs. OP-03/OP-05 | ☑ | Confirm/Approve reject `OUT_OF_SERVICE` and do not change the spot state; test `Out_of_service_spot_is_unavailable_and_cannot_be_confirmed`. |
 | BR-07 vs. Cancel (BR-03) | ☑ | Cancel only before `start`, check-in only from `start` → they never meet. |
 | Reservation state diagram vs. OP-07 | ☑ | Added transition `CONFIRMED → COMPLETED`; `COMPLETED` is terminal for Cancel as well. |
 | Authorization vs. code | ☑ | Section 0 matches `IsReservationOwnerDriverAsync` / `IsActiveApproverAsync` in `ReservationService`. |
 
 **Revision v0.2.1:** prepared by Jan Ječmínek on 27 Nov 2026, reviewed in PR `fix/spot-state-audit` by Robin Tokarský, 29 Nov 2026 (merge commit `eee5953`).
+
+---
+
+## 7. Baseline v0.3 — a no-show releases the spot
+
+**Reason for the revision:** Change Request CR-01 (C08, [intent-and-change.md](intent-and-change.md)). On a no-show the spot stayed blocked until `end` and nobody could release it: Cancel is forbidden from `start` (BR-03) and the Approver had no way to intervene. At peak times — the future pressure Q selected in C01 — that directly reduced capacity. Option A was accepted: the grace period is applied in the blocking predicate and `NO_SHOW` is stored lazily. Only OP-07 check-in changes; OP-01 to OP-06 keep their text and gain a reference to BR-08.
+
+### OP-07 — Check-in *(addendum v0.3)*
+
+```
+REQ-11 (revised in v0.3):
+The system shall check in a CONFIRMED, not yet checked-in Reservation when
+current time is within [start, start + G) and its spot is FREE: the spot
+becomes OCCUPIED and the Reservation records the check-in time (BR-07,
+BR-08). From start + G on the check-in is refused and the Reservation
+becomes NO_SHOW. REQ-12 (check-out) does not change.
+
+Added precondition (check-in):
+- now - start < G (grace period, BR-08).
+
+Added state change:
+Reservation CONFIRMED -> NO_SHOW (check-in attempt at or after start + G)
+
+Added failure outcome:
+- check-in at or after start + G -> reject (no-show); the Reservation is
+  NO_SHOW permanently and the spot stays FREE.
+
+Order of the checks (decided in C09):
+The window check of v0.2.1 is evaluated first, so a check-in attempt at or
+after end keeps reporting "outside reservation window" and not "no-show".
+The boundary start + G itself is already a no-show: the same >= convention
+as the approval window in REQ-08.
+
+Verification examples (G = 15 min):
+CONFIRMED [10:00,12:00): check-in at 10:14:59 -> OCCUPIED, state CONFIRMED;
+  at 10:15:00 -> rejected (no-show); at 10:15:01 -> rejected (no-show)
+no check-in, now 10:20: availability [11:00,12:00) -> AVAILABLE, and an
+  overlapping Reservation can be confirmed
+checked in at 10:05, now 10:20: an overlapping Confirm -> rejected (overlap)
+
+Resolved assumption:
+The no-show TBD of OP-07 v0.2.1 is resolved by BR-08. Overstay after end is
+still not modelled (ADR-007); its consequence for CR-01 is recorded as a
+known limitation in docs/intent-and-change.md.
+```
+
+### Consistency check v0.3
+
+| Check | Status | Note |
+|---|---|---|
+| BR-08 vs. OP-02 and area availability | ☑ | Both read the single predicate `HasBlockingOverlapAsync`; test `Area_availability_agrees_with_the_spot_query_after_a_no_show`. |
+| BR-08 vs. OP-03 and OP-05 | ☑ | Confirm and Approve use the same predicate, so a no-show no longer causes a false `overlap`; tests `No_show_stops_blocking_and_the_rest_of_the_window_can_be_confirmed` and `Checked_in_reservation_keeps_blocking_the_rest_of_its_window`. |
+| BR-08 vs. BR-03 (Cancel) | ☑ | Cancel only before `start`, a no-show only from `start + G` — they never meet; `NO_SHOW` is terminal for Cancel as well. |
+| BR-08 vs. REQ-11 and the code | ☑ | The order of the checks is specified above and matches `CheckInAsync`; tests TC-C09-01 to TC-C09-03 cover 10:14:59, 10:15:00 and 10:15:01. |
+| Reservation state diagram (3b) vs. BR-08 | ☑ | Edge `CONFIRMED → NO_SHOW` added, `NO_SHOW` listed as terminal. |
+| ParkingSpot state diagram vs. BR-08 | ☑ | Unchanged on purpose: without check-in the spot never became `OCCUPIED`, so a no-show has no spot transition. |
+| Stored state vs. availability | ☑ | Accepted consequence of option A: a Reservation may be stored `CONFIRMED` and not be blocking. Asserted explicitly in `No_show_stops_blocking_and_the_rest_of_the_window_can_be_confirmed`. |
+
+**Revision v0.3:** prepared by Robin Tokarský on 29 Nov 2026 from the CR-01 Change Card accepted the same day. `G` is configurable and its value is still to be confirmed with the parking manager (open uncertainty of CR-01).
 

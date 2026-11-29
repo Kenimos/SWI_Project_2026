@@ -15,6 +15,7 @@ public class ReservationService
     private readonly ParkingDbContext _db;
     private readonly IClock _clock;
     private readonly TimeSpan _approvalWindow;
+    private readonly TimeSpan _noShowGrace;
 
     /// <param name="approvalWindow">
     /// v0.2 - how long PENDING_APPROVAL may wait before it is treated as
@@ -22,11 +23,21 @@ public class ReservationService
     /// The exact value is explicitly TBD in docs/specification.md - this is
     /// only a demonstration placeholder, not an agreed business rule.
     /// </param>
-    public ReservationService(ParkingDbContext db, IClock clock, TimeSpan approvalWindow)
+    /// <param name="noShowGrace">
+    /// v0.3 (BR-08, CR-01) - how long after its start a CONFIRMED reservation may
+    /// still be checked in. From start + noShowGrace on it is a no-show: it stops
+    /// blocking the spot and a late check-in is refused. Configured by
+    /// "Reservations:NoShowGraceMinutes"; the agreed default is 15 minutes, the
+    /// value itself is still to be confirmed with the parking manager (CR-01).
+    /// It is required rather than defaulted so that every caller, tests included,
+    /// states the grace period it is verifying.
+    /// </param>
+    public ReservationService(ParkingDbContext db, IClock clock, TimeSpan approvalWindow, TimeSpan noShowGrace)
     {
         _db = db;
         _clock = clock;
         _approvalWindow = approvalWindow;
+        _noShowGrace = noShowGrace;
     }
 
     /// <summary>OP-01 — Create Reservation.</summary>
@@ -384,7 +395,8 @@ public class ReservationService
         _clock.UtcNow - since >= _approvalWindow;
 
     private static bool IsTerminalNonCancelled(ReservationState state) =>
-        state is ReservationState.Rejected or ReservationState.Expired or ReservationState.Completed;
+        state is ReservationState.Rejected or ReservationState.Expired or ReservationState.Completed
+            or ReservationState.NoShow;
 
     /// <summary>
     /// All times are UTC (section 0 of the specification). A time with an offset is
@@ -397,14 +409,27 @@ public class ReservationService
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
     };
 
-    /// <summary>BR-02: does the interval [start, end) overlap any CONFIRMED reservation of the spot? (BR-01)</summary>
-    private Task<bool> HasBlockingOverlapAsync(int spotId, DateTime start, DateTime end, int? excludeReservationId = null) =>
-        _db.Reservations.AnyAsync(r =>
+    /// <summary>
+    /// BR-02 and BR-08: does the interval [start, end) overlap a reservation that still
+    /// blocks the spot? (BR-01) A CONFIRMED reservation blocks while it is checked in, or
+    /// until start + grace period; from then on it is a no-show and stops blocking, whether
+    /// or not NO_SHOW has already been stored (lazy detection, same pattern as REQ-08).
+    /// This one predicate is what OP-02, area availability, Confirm and Approve agree on.
+    /// </summary>
+    private Task<bool> HasBlockingOverlapAsync(int spotId, DateTime start, DateTime end, int? excludeReservationId = null)
+    {
+        // "now < r.StartTime + grace" is rewritten as "r.StartTime > now - grace" so the
+        // grace period is applied here and the query needs no date arithmetic in SQL.
+        var noShowCutoff = _clock.UtcNow - _noShowGrace;
+
+        return _db.Reservations.AnyAsync(r =>
             r.SpotId == spotId &&
             (excludeReservationId == null || r.Id != excludeReservationId) &&
             r.State == ReservationState.Confirmed &&
+            (r.CheckedInAt != null || r.StartTime > noShowCutoff) &&
             r.StartTime < end &&
             start < r.EndTime);
+    }
 
     /// <summary>
     /// The single availability rule for OP-02 and area availability (REQ-02, BR-06, BR-07):
@@ -545,6 +570,18 @@ public class ReservationService
             if (now < reservation.StartTime || now >= reservation.EndTime)
             {
                 return ParkingSpotOperationResult.Fail(ParkingSpotOperationError.OutsideReservationWindow);
+            }
+
+            // BR-08 (v0.3): lazy no-show detection. CheckedInAt is null here (checked above),
+            // so from start + grace on the arrival is too late: the reservation becomes
+            // NO_SHOW and the spot is left FREE. The >= convention is the same as REQ-08.
+            // Deliberately after the window check, so that a check-in attempt at or after
+            // end keeps reporting OutsideReservationWindow as specified in v0.2.1.
+            if (now - reservation.StartTime >= _noShowGrace)
+            {
+                reservation.State = ReservationState.NoShow;
+                await _db.SaveChangesAsync();
+                return ParkingSpotOperationResult.Fail(ParkingSpotOperationError.NoShow);
             }
 
             var spot = await _db.ParkingSpots.FindAsync(reservation.SpotId);

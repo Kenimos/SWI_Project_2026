@@ -18,6 +18,9 @@ public class ReservationServiceTests : IDisposable
     private readonly ReservationService _service;
     private readonly int _areaId;
 
+    private static readonly DateTime FixtureNow = new(2026, 10, 1, 9, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan NoShowGrace = TimeSpan.FromMinutes(15);
+
     public ReservationServiceTests()
     {
         var options = new DbContextOptionsBuilder<ParkingDbContext>()
@@ -32,7 +35,12 @@ public class ReservationServiceTests : IDisposable
         _db.ParkingAreas.Add(area);
         _db.SaveChanges();
         _areaId = area.Id;
-        _service = new ReservationService(_db, new FakeClock { UtcNow = DateTime.UtcNow }, TimeSpan.FromHours(24));
+        // The clock is fixed one hour before the reservation fixture of the OP-02 tests
+        // below (2026-10-01 10:00). It used to be DateTime.UtcNow, which was harmless only
+        // while availability ignored the current time; with BR-08 (v0.3) a fixture dated in
+        // the past would be a no-show and would stop blocking, so the real clock is gone.
+        _service = new ReservationService(
+            _db, new FakeClock { UtcNow = FixtureNow }, TimeSpan.FromHours(24), NoShowGrace);
     }
 
     private async Task<ParkingSpot> AddSpotAsync(ParkingSpotType type = ParkingSpotType.Standard)

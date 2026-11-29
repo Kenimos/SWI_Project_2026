@@ -22,6 +22,7 @@ public class SpotStateConsistencyTests : IDisposable
 
     private static readonly DateTime Now = new(2030, 1, 1, 8, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Ten = new(2030, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan NoShowGrace = TimeSpan.FromMinutes(15);
 
     public SpotStateConsistencyTests()
     {
@@ -38,7 +39,7 @@ public class SpotStateConsistencyTests : IDisposable
         _db.SaveChanges();
         _areaId = area.Id;
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24));
+        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24), NoShowGrace);
     }
 
     private async Task<int> NewSpotAsync(bool requiresApproval = false)
@@ -138,10 +139,14 @@ public class SpotStateConsistencyTests : IDisposable
         Assert.True(outOfService.Success);
     }
 
-    [Theory] // BR-07: check-in only within the window [start, end)
+    // BR-07: check-in only within the window [start, end). The successful part of the
+    // window was narrowed to [start, start + NoShowGrace) by BR-08 in v0.3, so the data
+    // point at +59 min moved to +14 min; from +15 min on the outcome is a no-show, which
+    // NoShowTests covers (TC-C09-02, TC-C09-03). Boundaries -1 and +60 are unchanged.
+    [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
-    [InlineData(59, true)]
+    [InlineData(14, true)]
     [InlineData(60, false)]
     public async Task Check_in_only_inside_reservation_window(int minutesFromStart, bool expectedSuccess)
     {

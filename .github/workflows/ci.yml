@@ -1,0 +1,43 @@
+# CI for the C09 release of CR-01 (BR-08 no-show).
+#
+# Runs the same three checks the README asks a human to run, so a pull request
+# cannot be merged on a "works on my machine" result:
+#   1. the backend builds,
+#   2. the whole xUnit suite passes,
+#   3. the ADR-006 architecture conformance rule still holds.
+#
+# The runner is Linux, so shell scripts must have LF endings - see .gitattributes.
+#
+# Action versions: the first run of this workflow (run #1) warned that checkout@v4
+# and setup-dotnet@v4 target the deprecated Node.js 20 and were being forced onto
+# Node.js 24, so both were raised to their current majors.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build the backend
+        run: dotnet build backend
+
+      # The tests create their own temporary SQLite database through migrations,
+      # so no `dotnet ef database update` is needed here.
+      - name: Run the tests
+        run: dotnet test tests/ParkingReservation.Api.Tests --verbosity normal
+
+      - name: Check architecture conformance (ADR-006)
+        run: bash scripts/check-architecture-conformance.sh
