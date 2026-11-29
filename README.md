@@ -60,8 +60,9 @@ Transitions (BR-06, BR-07): `FREE → OCCUPIED` check-in within the reservation 
 | `REJECTED` | *(v0.2)* the Approver rejected the request (terminal state) |
 | `EXPIRED` | *(v0.2)* the approval window elapsed without a decision (terminal state) |
 | `COMPLETED` | *(v0.2.1)* after check-out; the reservation no longer blocks the spot (terminal state) |
+| `NO_SHOW` | *(v0.3)* the driver did not check in within the grace period after `start`; the spot was released (terminal state) |
 
-State operations: `DRAFT → CONFIRMED` (confirmation), for spots with `RequiresApproval` `DRAFT → PENDING_APPROVAL → CONFIRMED / REJECTED / EXPIRED` (OP-05), `→ CANCELLED` (OP-04) and `CONFIRMED → COMPLETED` (check-out, OP-07). The full state diagram is in [docs/specification.md](docs/specification.md) (3b).
+State operations: `DRAFT → CONFIRMED` (confirmation), for spots with `RequiresApproval` `DRAFT → PENDING_APPROVAL → CONFIRMED / REJECTED / EXPIRED` (OP-05), `→ CANCELLED` (OP-04), `CONFIRMED → COMPLETED` (check-out, OP-07) and `CONFIRMED → NO_SHOW` (no check-in within the grace period, BR-08 v0.3). The full state diagram is in [docs/specification.md](docs/specification.md) (3b).
 
 ### User
 A person who creates and manages parking reservations. Roles: **driver** (`Driver`, creates reservations and confirms/cancels only their own) and **parking manager** (`Approver`, approves requests, manages areas and spots, performs check-in/out). Authorization rules are in [docs/specification.md](docs/specification.md), section 0.
@@ -83,6 +84,8 @@ A person who creates and manages parking reservations. Roles: **driver** (`Drive
 
 ### Common rule
 Two confirmed (`CONFIRMED`) reservations of the same parking spot must not overlap in time.
+
+A `CONFIRMED` reservation blocks the spot only while it has been checked in, or until `start + G`, where `G` is the no-show grace period (BR-08, v0.3). After that the reservation stops blocking the spot and another one can take the rest of the window — see *Configuration* below.
 
 ### Domain-specific rule
 A reservation of an `EV_CHARGING` or `DISABLED` spot may be created only by a user whose vehicle actually has the matching type/permit (electric vehicle, disabled parking permit). It is checked when the reservation is created.
@@ -125,11 +128,11 @@ docs/
   intent-and-change.md          Project Frame, selected future pressure (C01), C08 Change Card
   architecture-and-decisions.md architecture decisions (ADR), C03 and C05 design
   evidence-and-evolution.md     spike, verification, audit and test-case evidence
-  specification.md              OP-01..OP-07, BR-01..BR-07, diagrams, baselines v0.1/v0.2/v0.2.1
+  specification.md              OP-01..OP-07, BR-01..BR-08, diagrams, baselines v0.1/v0.2/v0.2.1/v0.3
   REPORT.md                     C06 assessment by another team + our disposition
 ```
 
-The backend implements the operations of [docs/specification.md](docs/specification.md): Baseline v0.1 (OP-01 Create, OP-02 Check Availability, OP-03 Confirm, OP-04 Cancel), Baseline v0.2 (OP-05 Approve/Reject, states `PENDING_APPROVAL`/`REJECTED`/`EXPIRED` for `ParkingSpot.RequiresApproval = true`) and Baseline v0.2.1 (OP-06 managing areas and spots, OP-07 check-in/check-out).
+The backend implements the operations of [docs/specification.md](docs/specification.md): Baseline v0.1 (OP-01 Create, OP-02 Check Availability, OP-03 Confirm, OP-04 Cancel), Baseline v0.2 (OP-05 Approve/Reject, states `PENDING_APPROVAL`/`REJECTED`/`EXPIRED` for `ParkingSpot.RequiresApproval = true`) Baseline v0.2.1 (OP-06 managing areas and spots, OP-07 check-in/check-out) and Baseline v0.3 (BR-08: a no-show releases the spot, CR-01).
 
 ## 7. Backend — how to run
 
@@ -176,6 +179,23 @@ After changing entities, add a new migration (`Migrations/` is committed, `parki
 cd backend
 dotnet ef migrations add MigrationName
 dotnet ef database update
+```
+
+### Configuration
+
+Settings live in `backend/appsettings.json` under `Reservations`. All times the application
+stores and compares are UTC.
+
+| Key | Unit | Default | Meaning |
+|---|---|---|---|
+| `ApprovalWindowHours` | hours | 24 | How long a `PENDING_APPROVAL` reservation may wait before the next access treats it as `EXPIRED` (REQ-08). The value is a demonstration placeholder, explicitly TBD in the specification. |
+| `NoShowGraceMinutes` | minutes | 15 | How long after `start` a `CONFIRMED` reservation may still be checked in. From `start + G` on it is a no-show: it releases the spot and a late check-in is refused with `no_show` (BR-08). The default is agreed; the value itself is still to be confirmed with the parking manager (CR-01). |
+
+Both can be overridden by an environment variable without editing the file, for example:
+
+```bash
+cd backend
+Reservations__NoShowGraceMinutes=5 dotnet run
 ```
 
 ### Build / test
@@ -250,8 +270,9 @@ curl -X POST http://localhost:5299/parking-spots/1/out-of-service -H "Content-Ty
 # -> {"id":1,"state":"OutOfService"}; spot availability is now false and Confirm returns spot_inactive
 curl -X POST http://localhost:5299/parking-spots/1/restore -H "Content-Type: application/json" -d '{"approverUserId":9}'
 
-# Check-in is possible only within the reservation window [start, end) by the server clock (UTC),
-# so for a reservation in 2030 it returns outside_reservation_window.
+# Check-in is possible only within [start, start + NoShowGraceMinutes) by the server clock (UTC),
+# so for a reservation in 2030 it returns outside_reservation_window, and for one that started
+# more than the grace period ago it returns no_show (409) and the reservation becomes NO_SHOW.
 curl -X POST http://localhost:5299/reservations/2/check-in -H "Content-Type: application/json" -d '{"approverUserId":9}'
 curl -X POST http://localhost:5299/reservations/2/check-out -H "Content-Type: application/json" -d '{"approverUserId":9}'
 ```

@@ -17,5 +17,11 @@ public enum ReservationState
     Expired,
 
     /// <summary>v0.2.1 - after check-out (OP-07); the reservation no longer blocks the spot (terminal state).</summary>
-    Completed
+    Completed,
+
+    /// <summary>
+    /// v0.3 (BR-08, CR-01) - the driver did not check in within the grace period after
+    /// start, so the reservation stopped blocking the spot (terminal state).
+    /// </summary>
+    NoShow
 }

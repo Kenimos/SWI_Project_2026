@@ -26,8 +26,15 @@ builder.Services.AddSingleton<IClock, SystemClock>();
 // docs/specification.md; "Reservations:ApprovalWindowHours" in appsettings.json is only
 // a demonstration placeholder (default 24h), not an agreed business rule.
 var approvalWindow = TimeSpan.FromHours(builder.Configuration.GetValue("Reservations:ApprovalWindowHours", 24.0));
+
+// v0.3 (BR-08, CR-01) - how long after its start a CONFIRMED reservation may still be
+// checked in before it counts as a no-show. "Reservations:NoShowGraceMinutes" in
+// appsettings.json; the agreed default is 15 minutes and the value is still to be
+// confirmed with the parking manager.
+var noShowGrace = TimeSpan.FromMinutes(builder.Configuration.GetValue("Reservations:NoShowGraceMinutes", 15.0));
 builder.Services.AddScoped(sp =>
-    new ReservationService(sp.GetRequiredService<ParkingDbContext>(), sp.GetRequiredService<IClock>(), approvalWindow));
+    new ReservationService(
+        sp.GetRequiredService<ParkingDbContext>(), sp.GetRequiredService<IClock>(), approvalWindow, noShowGrace));
 
 var app = builder.Build();
 
@@ -277,6 +284,7 @@ app.MapPost("/reservations/{id:int}/check-in", async (int id, CheckInReservation
             ParkingSpotOperationError.NotFound => Results.NotFound(new { error = "reservation_not_found" }),
             ParkingSpotOperationError.OutsideReservationWindow => Results.Json(new { error = "outside_reservation_window" }, statusCode: 409),
             ParkingSpotOperationError.SpotUnavailable => Results.Json(new { error = "spot_unavailable" }, statusCode: 409),
+            ParkingSpotOperationError.NoShow => Results.Json(new { error = "no_show" }, statusCode: 409),
             _ => Results.Json(new { error = "invalid_state" }, statusCode: 409)
         };
     }

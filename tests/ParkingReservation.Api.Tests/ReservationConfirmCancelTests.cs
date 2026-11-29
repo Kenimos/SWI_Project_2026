@@ -26,6 +26,7 @@ public class ReservationConfirmCancelTests : IDisposable
     // is TBD, see OP-05 in docs/specification.md. The expiry tests (OP-05) use
     // their own, much shorter window.
     private static readonly TimeSpan ApprovalWindow = TimeSpan.FromHours(24);
+    private static readonly TimeSpan NoShowGrace = TimeSpan.FromMinutes(15);
 
     public ReservationConfirmCancelTests()
     {
@@ -42,7 +43,7 @@ public class ReservationConfirmCancelTests : IDisposable
         _db.SaveChanges();
         _areaId = area.Id;
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, ApprovalWindow);
+        _service = new ReservationService(_db, _clock, ApprovalWindow, NoShowGrace);
     }
 
     private async Task<ParkingSpot> AddSpotAsync(bool isActive = true, ParkingSpotType type = ParkingSpotType.Standard)
@@ -174,8 +175,8 @@ public class ReservationConfirmCancelTests : IDisposable
         var optionsB = new DbContextOptionsBuilder<ParkingDbContext>().UseSqlite($"Data Source={_dbPath}").Options;
         using var dbA = new ParkingDbContext(optionsA);
         using var dbB = new ParkingDbContext(optionsB);
-        var serviceA = new ReservationService(dbA, _clock, ApprovalWindow);
-        var serviceB = new ReservationService(dbB, _clock, ApprovalWindow);
+        var serviceA = new ReservationService(dbA, _clock, ApprovalWindow, NoShowGrace);
+        var serviceB = new ReservationService(dbB, _clock, ApprovalWindow, NoShowGrace);
 
         var taskA = serviceA.ConfirmReservationAsync(draftA.Id, userId: 1);
         var taskB = serviceB.ConfirmReservationAsync(draftB.Id, userId: 1);
@@ -271,7 +272,7 @@ public class ReservationConfirmCancelTests : IDisposable
             .UseSqlite($"Data Source={_dbPath}")
             .Options;
         using var cancelDb = new ParkingDbContext(options);
-        var cancelService = new ReservationService(cancelDb, _clock, ApprovalWindow);
+        var cancelService = new ReservationService(cancelDb, _clock, ApprovalWindow, NoShowGrace);
 
         // Load the DRAFT into the cancelling request before Confirm persists.
         _ = await cancelDb.Reservations.FindAsync(draft.Id);

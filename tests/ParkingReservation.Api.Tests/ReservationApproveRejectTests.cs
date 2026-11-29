@@ -22,6 +22,7 @@ public class ReservationApproveRejectTests : IDisposable
 
     private static readonly DateTime Now = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly TimeSpan ApprovalWindow = TimeSpan.FromHours(24);
+    private static readonly TimeSpan NoShowGrace = TimeSpan.FromMinutes(15);
 
     public ReservationApproveRejectTests()
     {
@@ -38,7 +39,7 @@ public class ReservationApproveRejectTests : IDisposable
         _db.SaveChanges();
         _areaId = area.Id;
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, ApprovalWindow);
+        _service = new ReservationService(_db, _clock, ApprovalWindow, NoShowGrace);
     }
 
     private async Task<ParkingSpot> AddApprovalSpotAsync(bool isActive = true)
