@@ -185,3 +185,93 @@ The CR-01 limitation therefore persists on the fixed baseline: the system cannot
 - D-05: check-in in 2026 for a reservation in 2030 returns `outside_reservation_window` 409.
 - D-04: Reject followed by out-of-service returns 200.
 - D-02: the area reports `Free/true`, `Reserved/false` and `OutOfService/false`.
+
+---
+
+## C09 — CR-01 implementation and verification (29 Nov 2026)
+
+Implemented from the CR-01 Change Card accepted on 29 Nov 2026, option A: items 1 to 4 of its *smallest change* list. No migration was needed — `Reservation.CheckedInAt` and the enum-as-text mapping already arrived with v0.2.1, so `NO_SHOW` is only a new value of an existing TEXT column.
+
+### Gap in the impact analysis, found during implementation
+
+AC-05 of the card states that the existing tests keep their results. Two of them do not. Both changes follow from the change itself rather than from a defect in it, but the *Tests/integration/risks* dimension of the card should have listed them.
+
+| Test | What AC-05 assumed | What BR-08 actually does | Decision |
+|---|---|---|---|
+| `Check_in_only_inside_reservation_window`, data point +59 min | a check-in anywhere in `[start, end)` succeeds | the successful part of the window shrank to `[start, start + G)` | the data point moved to +14 min; everything from `start + G` on is covered by TC-C09-02 and TC-C09-03. The boundaries at -1 and +60 min are unchanged |
+| `Availability_overlapping_confirmed_reservation_is_unavailable` | a `CONFIRMED` fixture always blocks | the fixture set `FakeClock` to the real `DateTime.UtcNow` while its reservation is dated 2026-10-01, so under BR-08 that fixture is a no-show and stops blocking | the clock is fixed at 2026-10-01 09:00, which keeps the OP-02 verification example of the specification intact and removes the dependency on the wall clock |
+
+The second one is a latent test defect older than CR-01: a real clock combined with fixtures dated in the past was harmless only while availability ignored the current time. Trigger recorded for the future: every new time-dependent rule makes such fixtures unreliable, so new tests fix the clock explicitly. This is also why the no-show grace period is a required constructor parameter of `ReservationService` — each test has to state the value it verifies instead of inheriting a hidden default.
+
+### C09 — Integration, CI and Release Record
+
+Structure follows the template of the C09 assignment.
+
+**C08 Change Card and reviewed ACCEPT/NO_CHANGE/REJECT rationale:** CR-01 in [intent-and-change.md](intent-and-change.md), card status ACCEPTED, option A (lazy detection in the blocking predicate). Reviewed and accepted by Robin Tokarský on 29 Nov 2026, sign-off commit `2c10a69`. Rationale: option A meets every acceptance condition with the smallest change inside the existing owner of the decision and reuses the lazy-expiry pattern already proven for REQ-08.
+
+**Before and after commit/tag:** before `eee5953`, tag `c08-before-v0.2.1`. After: the merge commit of `feature/c09-no-show` into `main`, which carries the tag `v0.3.0` — the tag is not applied to the branch head. Implementation commit `73d5361`; branch head at the time of verification `998a1c8`, whose tree differs from `73d5361` only by the CI workflow file.
+
+**Affected claims/new AC and unchanged regression basis:** new rule BR-08 and revised REQ-11 (specification Baseline v0.3, section 7). AC-01 to AC-04 of the card are implemented as TC-C09-01 to TC-C09-04. Unchanged regression basis: AC-05 of the card, TC-C08-01, TC-C08-02 and the 66-test suite of v0.2.1 — with the two documented exceptions in *Gap in the impact analysis* above.
+
+**Changed code/data/config/ADR and justified N/A:**
+
+| Dimension | What changed, or why N/A |
+|---|---|
+| Business rule / state | BR-08 added; new terminal reservation state `NO_SHOW` |
+| Application code | `ReservationState`, `ParkingSpotOperationError`, `ReservationService` (blocking predicate and check-in), `Program.cs` (configuration and error mapping) |
+| Interface | `POST /reservations/{id}/check-in` gains the outcome `no_show` with status 409. No signature change. The availability endpoints change semantics only |
+| Configuration | new key `Reservations:NoShowGraceMinutes`, in minutes, default 15 |
+| Data / schema / migration | **N/A** — `NO_SHOW` is a new value of the existing `Reservations.State` TEXT column and `CheckedInAt` already arrived with v0.2.1, so there is no migration and no data backfill |
+| ADR | **N/A** — the decision owner stays `ReservationService` (ADR-006) and the occupancy model stays as in ADR-007; the change needed no new architectural decision |
+| Notification Service | **N/A** — no write path to it exists; the boundary is only defined |
+
+**Peer review: reviewer, challenged assumption, disposition:** the Change Card was peer-reviewed in C08 by Robin Tokarský — challenged assumption: the card treated the no-show deadline and check-in as independent, although a check-in refused with `spot_unavailable` still runs into the deadline; disposition ACCEPT with that limitation recorded and given a trigger. **The C09 diff itself has not been peer-reviewed yet: NOT RUN.** Next action: the pull request from `feature/c09-no-show`, reviewer Jan Ječmínek or Marek Šikula, who compares the diff against AC-01 to AC-05, the failure paths and the two changed existing tests.
+
+**Executed checks.** One run of the whole suite, 29 Nov 2026, by Robin Tokarský. Code of commit `998a1c8` on `feature/c09-no-show` (implementation `73d5361`; the documentation commit that carries this record came afterwards and changes no code). Environment: WSL2 Ubuntu on Windows, .NET SDK 8.0.425, SQLite. Commands and exit codes: `dotnet test tests/ParkingReservation.Api.Tests` → `Passed! Failed: 0, Passed: 74, Skipped: 0`, exit code 0; `bash scripts/check-architecture-conformance.sh` → `Architecture conformance passed`, exit code 0. Zero failures in that run is what makes every single verdict below a PASS. Expected values were fixed in the Change Card before the implementation and were not derived from the code.
+
+| Test ID | Independent accepted oracle | Exact command / data | Expected | Actual | Verdict | Evidence |
+|---|---|---|---|---|---|---|
+| TC-C09-01 (AC-01) | card AC-01 | suite run above; `NoShowTests.Check_in_just_before_grace_elapses_succeeds`; B1 `CONFIRMED` [10:00, 12:00), spot `FREE`, clock 10:14:59 | check-in succeeds, spot `OCCUPIED`, reservation stays `CONFIRMED`, `CheckedInAt` = 10:14:59 | all assertions held | **PASS** | 74 passed / 0 failed, exit 0 |
+| TC-C09-02 (AC-03) | card AC-03, boundary `>=` as in REQ-08 | `NoShowTests.Check_in_at_or_after_grace_is_refused_and_stores_no_show(0, 0)`; same fixture, clock 10:15:00 | refused with `no_show`; read back through a new `DbContext` the reservation is `NO_SHOW`, spot `FREE`, `CheckedInAt` null | all assertions held | **PASS** | as above |
+| TC-C09-03 (AC-02) | card AC-02 | `NoShowTests.Check_in_at_or_after_grace_is_refused_and_stores_no_show(0, 1)`; same fixture, clock 10:15:01 | refused with `no_show`, reservation `NO_SHOW`, spot `FREE` | all assertions held | **PASS** | as above |
+| TC-C09-04 (AC-04) | card AC-04 | `NoShowTests.No_show_stops_blocking_and_the_rest_of_the_window_can_be_confirmed`; B1 `CONFIRMED` [10:00, 12:00) without check-in, B2 `DRAFT` [11:00, 12:00), clock 10:20 | availability for [11:00, 12:00) is `true`, B2 confirms, B1 never blocking together with B2 | all assertions held; B1 remains stored as `CONFIRMED`, which option A accepts | **PASS** | as above |
+| TC-C09-05 (AC-05) | card AC-05 | `NoShowTests.Checked_in_reservation_keeps_blocking_the_rest_of_its_window`; B1 checked in at 10:05, B2 `DRAFT` [11:00, 12:00), clock 10:20 | Confirm of B2 rejected with `overlap`, B2 stays `DRAFT` | all assertions held | **PASS** | as above |
+| C08 regression TC-C08-01 | C08 oracle: adjacent intervals can both be confirmed, 0 overlapping `CONFIRMED` | automated equivalent `ReservationConfirmCancelTests.Confirm_succeeds_when_intervals_only_touch_at_boundary` in the same run | boundary-touching intervals both confirm | unchanged result | **PASS** | as above. The original manual curl and SQL probe of C08 was not re-run; the automated equivalent covers the same oracle |
+| C08 regression TC-C08-02 | C08 oracle: an overlapping confirmation is rejected and B2 stays `DRAFT` | automated equivalent `ReservationConfirmCancelTests.Confirm_rejected_when_overlaps_existing_confirmed_reservation` in the same run | `overlap`, B2 stays `DRAFT` | unchanged result | **PASS** | as above, same note |
+| Full regression suite | the accepted behavior of v0.2.1 | `dotnet test tests/ParkingReservation.Api.Tests` | no failure; 66 tests before the change, 8 added | 74 passed, 0 failed, exit 0 | **PASS** | as above |
+| ADR-006 conformance | lifecycle state is assigned only in `ReservationService` | `bash scripts/check-architecture-conformance.sh` | exit 0 | `Architecture conformance passed`, exit 0 | **PASS** | as above |
+| CI run of the three checks above | the same checks, on a runner instead of a laptop | `.github/workflows/ci.yml` on pull request | build, 74 tests and conformance all green | the workflow has not run; the branch is pushed, the pull request is not open yet | **PLANNED** | no log exists yet; a planned CI is not a PASS |
+| Independent clean checkout | README section 7 followed in a fresh directory on another machine | assigned to Marek Šikula per the C09 split | build, tests and smoke check pass without any undocumented file | not executed | **NOT RUN** | next action below |
+
+**Actual integration boundary and committed-state check:** every test runs against a real SQLite database file in the temp directory, created by `Database.Migrate()` — not an in-memory provider and not a mocked repository. For every stateful claim the committed state is read back through a **separate** `ParkingDbContext` (`ReadReservationAsync`, `ReadSpotAsync`), so a verdict never rests on the tracked in-memory entity. `ApiEndpointTests` additionally crosses the HTTP boundary through `WebApplicationFactory<Program>` against its own database file, which is where the `no_show` 409 mapping is exercised end to end.
+
+**Dependency lock, runtime, DB schema, nonsecret config:** runtime .NET 8 (`net8.0`); the verification run used SDK 8.0.425. Dependencies are pinned to exact versions in the two project files: EntityFrameworkCore.Sqlite and .Design 8.0.10, AspNetCore.OpenApi 8.0.4, Swashbuckle.AspNetCore 6.4.0, xunit 2.5.3, NET.Test.Sdk 17.8.0, AspNetCore.Mvc.Testing 8.0.4, coverlet.collector 6.0.0. **There is no NuGet lock file**, so a later restore can still resolve different transitive versions — committing `packages.lock.json` with `RestorePackagesWithLockFile` would close that gap; recorded as a residual risk, not fixed in this release. Schema: unchanged, newest migration `20261127163915_SpotStateSingleSourceAndCheckIn`. Nonsecret configuration: `ConnectionStrings:DefaultConnection`, `Reservations:ApprovalWindowHours`, `Reservations:NoShowGraceMinutes`. The project uses no secrets and no authentication, so no secret variables are part of this evidence.
+
+**Clean checkout/build/test/run commands and environment:** per README section 7 — .NET 8 SDK, then in a fresh directory: `git clone`, `git checkout v0.3.0`, `cd backend && dotnet ef database update` (only for running the application; the tests create their own databases), `dotnet build backend`, `dotnet test tests/ParkingReservation.Api.Tests`, `cd backend && dotnet run`, then the endpoint examples of README section 7. On Windows the `dotnet-ef` tool must be installed with `--version 8.*`, and a shell script needs an LF checkout, which `.gitattributes` now guarantees.
+
+**CI job or local automated script and actual log:** `.github/workflows/ci.yml` runs on pull request and on push to `main`: checkout, `actions/setup-dotnet` 8.0.x, `dotnet build backend`, `dotnet test tests/ParkingReservation.Api.Tests --verbosity normal`, `bash scripts/check-architecture-conformance.sh`. **Status PLANNED — no run exists yet**, because the pull request is not open at the time of writing; there is therefore no run log to link. The three checks were executed locally with the commands and exit codes recorded above, which is evidence of the checks but not of the automation.
+
+**Independent reproducer, exact steps and outcome:** **NOT RUN.** Assigned to Marek Šikula in the C09 split. Next action: after the merge, check out the tag `v0.3.0` into a fresh directory, follow only README section 7, and record OS, runtime, exact commands, expected and actual. Any step that needs a file or setting not described in the README makes the result FAIL or BLOCKED, with the README fix as the corrective action — not a claim of reproducibility.
+
+**Artifact identity/file/hash/tag and migration assumptions:** `backend/bin/Debug/net8.0/ParkingReservation.Api.dll`, built by `dotnet build backend` from commit `998a1c8`; the artifact of the release itself is built from the merge commit carrying the tag `v0.3.0`. No build-time version stamping is configured, so the assembly carries the default `1.0.0.0` and the artifact is identified by its source commit, not by its own version — residual risk. Migration assumptions: none new; a database already at `20261127163915_SpotStateSingleSourceAndCheckIn` is compatible as it stands, and a fresh database is created by `dotnet ef database update`.
+
+**Rollback/recovery limitation, residual risks:**
+
+1. Rollback is not symmetric. The previous release cannot read a `NO_SHOW` value of `Reservations.State`, so rolling the application back requires rewriting those rows to `CONFIRMED` first. The schema needs no rollback. **This recovery path has not been tested.**
+2. Option A updates the stored state lazily, so a reservation can be stored as `CONFIRMED` and not be blocking. Availability stays correct because the predicate decides it, but a report written against the stored state would be wrong. The trigger for reconsidering option B is in the card.
+3. A check-in refused with `spot_unavailable`, because the previous driver of the spot never checked out, still runs into the no-show deadline — overstay is deliberately not modelled (ADR-007). Recorded with a trigger in the card and pinned by the test `Known_limitation_check_in_blocked_by_an_overstay_still_becomes_a_no_show`.
+4. `G = 15 min` is an agreed default, not an agreed business rule; the value is still to be confirmed with the parking manager.
+5. No dependency lock file and no artifact version stamping, as described above.
+6. `SpotLocks` remains single-process (ADR-006), so none of this holds across multiple application instances. Unchanged by this release and documented, not newly introduced.
+
+**Release decision READY/CONDITIONAL/HOLD, owner, rationale:**
+
+**CONDITIONAL.** Owner: Robin Tokarský, 29 Nov 2026.
+
+Rationale: every accepted acceptance condition and the whole regression basis were executed against a real database boundary with committed-state verification, and all of them passed; the schema and the interface are backward compatible and no deployment step is needed. The decision is not READY because three pieces of evidence the C09 Definition of Done requires do not exist yet, and a planned check is not a passed check:
+
+1. the C09 diff has not been peer-reviewed (pull request pending);
+2. the CI workflow has never run, so the automation itself is unproven (PLANNED);
+3. no independent clean checkout by another member has been done (NOT RUN).
+
+It becomes READY when those three produce a passing result and the tag `v0.3.0` is applied to the merge commit. It becomes HOLD if CI comes back red, if the clean checkout needs anything not written in the README, or if the team decides to address residual risk 3 inside C09 instead of as a follow-up change.

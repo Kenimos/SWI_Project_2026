@@ -127,7 +127,7 @@ scripts/    check-architecture-conformance.sh
 docs/
   intent-and-change.md          Project Frame, selected future pressure (C01), C08 Change Card
   architecture-and-decisions.md architecture decisions (ADR), C03 and C05 design
-  evidence-and-evolution.md     spike, verification, audit and test-case evidence
+  evidence-and-evolution.md     spike, verification, audit, test-case evidence, release records
   specification.md              OP-01..OP-07, BR-01..BR-08, diagrams, baselines v0.1/v0.2/v0.2.1/v0.3
   REPORT.md                     C06 assessment by another team + our disposition
 ```
