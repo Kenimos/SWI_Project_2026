@@ -93,6 +93,8 @@ Parking manager (role `Approver`): "When a driver with a confirmed reservation d
 | AC-04 | positive | After `start + G` without check-in, Check Availability returns `available: true` for the rest of the window and another reservation overlapping that rest can be confirmed. |
 | AC-05 | regression | Before `start + G`, or after a successful check-in, the reservation still behaves as `CONFIRMED`: an overlapping Confirm/Approve is rejected (BR-02). Create, Cancel, Approve/Reject and authorization do not change (TC-C08-01/02 and the existing 66 tests). |
 
+*Erratum (C09 peer review, 29 Nov 2026):* AC-05 should not have said that the existing tests do not change. The narrowing of the check-in window to `[start, start + G)` was already in the Impact Matrix below (Spec/BR/state row), so one existing test had to move its data point from +59 min to +14 min. A second test changed because of a latent wall-clock defect. Both are recorded in `docs/evidence-and-evolution.md`, *Gap in the impact analysis*.
+
 **Impact analysis method / evidence reviewed:**
 We went from AC-02/AC-04 to the owner of the decision (`ReservationService`, ADR-006). Then we went through every place that reads `State == Confirmed` (`grep` in `backend/`: Check Availability, area availability, overlap in Confirm and Approve, Check-in/out, Cancel), the data model (`Reservation`, migrations) and the tests.
 

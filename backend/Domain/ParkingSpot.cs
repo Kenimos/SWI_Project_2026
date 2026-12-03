@@ -26,23 +26,11 @@ public class ParkingSpot
     /// <summary>
     /// Precondition "ParkingSpot is active" of OP-02/OP-03/OP-05. It is not a
     /// separate column: the spot is active exactly when it is not
-    /// OUT_OF_SERVICE (BR-06, single source of truth).
+    /// OUT_OF_SERVICE (BR-06, single source of truth). Read-only on purpose:
+    /// operability changes only through OP-06 in ReservationService (ADR-006),
+    /// which also enforces the allowed source states (REQ-10).
     /// </summary>
-    public bool IsActive
-    {
-        get => State != ParkingSpotState.OutOfService;
-        set
-        {
-            if (!value)
-            {
-                State = ParkingSpotState.OutOfService;
-            }
-            else if (State == ParkingSpotState.OutOfService)
-            {
-                State = ParkingSpotState.Free;
-            }
-        }
-    }
+    public bool IsActive => State != ParkingSpotState.OutOfService;
 
     /// <summary>
     /// v0.2 (BR-05): if true, Confirm (OP-03) does not lead directly to CONFIRMED

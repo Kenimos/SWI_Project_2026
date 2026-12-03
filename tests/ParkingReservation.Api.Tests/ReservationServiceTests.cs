@@ -240,7 +240,7 @@ public class ReservationServiceTests : IDisposable
         // REQ-02 (updated 2026-10-11): an inactive spot is always UNAVAILABLE,
         // even though it has no reservation.
         var spot = await AddSpotAsync(ParkingSpotType.Standard);
-        spot.IsActive = false;
+        spot.State = ParkingSpotState.OutOfService;
         await _db.SaveChangesAsync();
 
         var result = await _service.CheckAvailabilityAsync(spot.Id,

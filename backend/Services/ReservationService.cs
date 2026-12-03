@@ -432,24 +432,35 @@ public class ReservationService
     }
 
     /// <summary>
-    /// The single availability rule for OP-02 and area availability (REQ-02, BR-06, BR-07):
-    /// an out-of-service spot is always unavailable; a physically occupied spot is unavailable
-    /// for an interval containing the current time; otherwise overlap with CONFIRMED reservations decides.
+    /// The single availability rule for OP-02 and area availability (REQ-02, BR-06, BR-07, BR-08).
+    /// A spot is available for [start, end) exactly when its state for that interval is FREE.
     /// </summary>
-    private async Task<bool> IsSpotAvailableAsync(ParkingSpot spot, DateTime start, DateTime end)
+    private async Task<bool> IsSpotAvailableAsync(ParkingSpot spot, DateTime start, DateTime end) =>
+        await GetSpotStateForIntervalAsync(spot, start, end) == ParkingSpotState.Free;
+
+    /// <summary>
+    /// The state of a spot for the interval [start, end) (OP-02 addendum v0.2.1):
+    /// OUT_OF_SERVICE as stored; OCCUPIED only when the vehicle is on the spot now and the
+    /// interval contains the current time; RESERVED when a blocking reservation overlaps
+    /// the interval (BR-02, BR-08); otherwise FREE. A future interval on a spot that is
+    /// occupied now is therefore FREE or RESERVED, never OCCUPIED.
+    /// </summary>
+    private async Task<ParkingSpotState> GetSpotStateForIntervalAsync(ParkingSpot spot, DateTime start, DateTime end)
     {
         if (!spot.IsActive)
         {
-            return false;
+            return ParkingSpotState.OutOfService;
         }
 
         var now = _clock.UtcNow;
         if (spot.State == ParkingSpotState.Occupied && start <= now && now < end)
         {
-            return false;
+            return ParkingSpotState.Occupied;
         }
 
-        return !await HasBlockingOverlapAsync(spot.Id, start, end);
+        return await HasBlockingOverlapAsync(spot.Id, start, end)
+            ? ParkingSpotState.Reserved
+            : ParkingSpotState.Free;
     }
 
     public async Task<ParkingAreaResult> CreateParkingAreaAsync(CreateParkingAreaRequest request)
@@ -516,17 +527,9 @@ public class ReservationService
 
         foreach (var spot in spots)
         {
-            var available = await IsSpotAvailableAsync(spot, start, end);
-
-            // State for the given interval: stored OutOfService/Occupied takes precedence,
-            // Reserved is derived from an overlap with a CONFIRMED reservation.
-            var reportedState = spot.State;
-            if (reportedState == ParkingSpotState.Free && await HasBlockingOverlapAsync(spot.Id, start, end))
-            {
-                reportedState = ParkingSpotState.Reserved;
-            }
-
-            result.Add(new ParkingAreaAvailabilityItem(spot.Id, spot.Type, reportedState, available));
+            // Same rule as OP-02: the state for the interval decides availability.
+            var state = await GetSpotStateForIntervalAsync(spot, start, end);
+            result.Add(new ParkingAreaAvailabilityItem(spot.Id, spot.Type, state, state == ParkingSpotState.Free));
         }
 
         return ParkingAreaAvailabilityResult.Ok(result);
