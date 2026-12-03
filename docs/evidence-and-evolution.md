@@ -285,7 +285,7 @@ The tag `v0.3.0` is applied to the merge commit `14bf633`, so that part of the g
 
 ### C09 — Peer review of the diff
 
-Reviewer: **Jan Ječmínek**, 29 Nov 2026. Scope: the merged diff `eee5953..14bf633` (implementation `73d5361`, tests, spec Baseline v0.3, README, CI workflow, release record). The review was done after the merge, because pull request #6 was merged before the review; the release decision stayed CONDITIONAL until now, so nothing was released on an unreviewed diff.
+Reviewer: **Jan Ječmínek**, 29 Nov 2026. Scope: the merged diff `eee5953..14bf633` (implementation `73d5361`, tests, spec Baseline v0.3, README, CI workflow, release record). The review was done after the merge, because pull request #6 was merged before the review; the release decision stayed CONDITIONAL until now, so nothing was released on an unreviewed diff. The tag `v0.3.0` was likewise applied before this review: a tag identifies a release *candidate*, not a released version. What releases anything is the decision below, and it is still CONDITIONAL.
 
 Method: the diff was read against AC-01 to AC-05 of the Change Card, the failure paths of OP-07 and the two changed existing tests. On `14bf633` the suite and the conformance script were re-run locally (macOS, .NET SDK 8): `dotnet test tests/ParkingReservation.Api.Tests` → 74 passed, 0 failed; `bash scripts/check-architecture-conformance.sh` → passed.
 
