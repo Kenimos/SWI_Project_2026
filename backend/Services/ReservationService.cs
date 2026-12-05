@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ParkingReservation.Api.Contracts;
 using ParkingReservation.Api.Data;
 using ParkingReservation.Api.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace ParkingReservation.Api.Services;
 
@@ -16,6 +17,7 @@ public class ReservationService
     private readonly IClock _clock;
     private readonly TimeSpan _approvalWindow;
     private readonly TimeSpan _noShowGrace;
+    private readonly ILogger<ReservationService> _logger;
 
     /// <param name="approvalWindow">
     /// v0.2 - how long PENDING_APPROVAL may wait before it is treated as
@@ -32,12 +34,18 @@ public class ReservationService
     /// It is required rather than defaulted so that every caller, tests included,
     /// states the grace period it is verifying.
     /// </param>
-    public ReservationService(ParkingDbContext db, IClock clock, TimeSpan approvalWindow, TimeSpan noShowGrace)
+    public ReservationService(
+        ParkingDbContext db,
+        IClock clock,
+        TimeSpan approvalWindow,
+        TimeSpan noShowGrace,
+        ILogger<ReservationService> logger)
     {
         _db = db;
         _clock = clock;
         _approvalWindow = approvalWindow;
         _noShowGrace = noShowGrace;
+        _logger = logger;
     }
 
     /// <summary>OP-01 — Create Reservation.</summary>
@@ -165,6 +173,10 @@ public class ReservationService
                 reservation.PendingApprovalSince = _clock.UtcNow;
                 // PENDING_APPROVAL does not block the spot (OP-02 v0.2) - the spot state does not change.
                 await _db.SaveChangesAsync();
+                _logger.LogInformation(
+                    "Reservation {ReservationId} submitted for approval for spot {SpotId}.",
+                    reservation.Id,
+                    reservation.SpotId);
 
                 return ConfirmReservationResult.Ok(reservation.State);
             }
@@ -176,11 +188,19 @@ public class ReservationService
 
             if (overlaps)
             {
+                _logger.LogWarning(
+                    "Reservation confirmation rejected due to an overlap for reservation {ReservationId} on spot {SpotId}.",
+                    reservation.Id,
+                    reservation.SpotId);
                 return ConfirmReservationResult.Fail(ConfirmReservationError.Overlap);
             }
 
             reservation.State = ReservationState.Confirmed;
             await _db.SaveChangesAsync();
+            _logger.LogInformation(
+                "Reservation {ReservationId} confirmed for spot {SpotId}.",
+                reservation.Id,
+                reservation.SpotId);
 
             return ConfirmReservationResult.Ok(reservation.State);
         }

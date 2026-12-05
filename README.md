@@ -139,12 +139,18 @@ The backend implements the operations of [docs/specification.md](docs/specificat
 
 ### Requirements
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- the [`dotnet-ef`](https://learn.microsoft.com/ef/core/cli/dotnet) global tool (for migrations and `dotnet ef database update`): `dotnet tool install --global dotnet-ef`
+- the [`dotnet-ef`](https://learn.microsoft.com/ef/core/cli/dotnet) 8.x global tool (for migrations and `dotnet ef database update`, matching the EF Core 8 packages): `dotnet tool install --global dotnet-ef --version '8.*'`
 
 ### Stack
 - ASP.NET Core Web API (.NET 8)
 - Entity Framework Core + `Microsoft.EntityFrameworkCore.Sqlite` (SQLite database, file `parking.db`)
 - Swagger / OpenAPI (`Microsoft.AspNetCore.OpenApi`, `Swashbuckle.AspNetCore`)
+
+### Operational logging
+- Application startup/restart is logged at Information level.
+- Confirmed or approval-pending reservations are logged at Information level; overlap rejections are logged at Warning level.
+- Database provider failures are logged at Error level and rethrown so the request does not appear successful. These entries include the HTTP method and exception type, not the request path or exception details.
+- Reservation events include reservation and spot IDs, but do not log user IDs or request bodies.
 
 ### Run
 

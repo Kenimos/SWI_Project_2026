@@ -17,6 +17,7 @@ public class ReservationConfirmCancelTests : IDisposable
     private readonly ParkingDbContext _db;
     private readonly FakeClock _clock;
     private readonly ReservationService _service;
+    private readonly TestLogger<ReservationService> _logger = new();
     private readonly int _areaId;
 
     // Fixed reference moment "now" that the test start/end times are computed from.
@@ -43,7 +44,7 @@ public class ReservationConfirmCancelTests : IDisposable
         _db.SaveChanges();
         _areaId = area.Id;
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, ApprovalWindow, NoShowGrace);
+        _service = new ReservationService(_db, _clock, ApprovalWindow, NoShowGrace, _logger);
     }
 
     private async Task<ParkingSpot> AddSpotAsync(bool isActive = true, ParkingSpotType type = ParkingSpotType.Standard)
@@ -82,6 +83,14 @@ public class ReservationConfirmCancelTests : IDisposable
 
         Assert.True(result.Success);
         Assert.Equal(ReservationState.Confirmed, result.State);
+        Assert.Contains(_logger.Entries, entry =>
+            entry.Level == Microsoft.Extensions.Logging.LogLevel.Information &&
+            entry.Message.Contains("confirmed for spot", StringComparison.Ordinal));
+
+        await using var verificationDb = new ParkingDbContext(
+            new DbContextOptionsBuilder<ParkingDbContext>().UseSqlite($"Data Source={_dbPath}").Options);
+        var persisted = await verificationDb.Reservations.AsNoTracking().SingleAsync(item => item.Id == reservation.Id);
+        Assert.Equal(ReservationState.Confirmed, persisted.State);
     }
 
     [Fact]
@@ -96,6 +105,9 @@ public class ReservationConfirmCancelTests : IDisposable
         Assert.False(result.Success);
         Assert.Equal(ConfirmReservationError.Overlap, result.Error);
         Assert.Equal(ReservationState.Draft, (await _db.Reservations.FindAsync(draft.Id))!.State);
+        Assert.Contains(_logger.Entries, entry =>
+            entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning &&
+            entry.Message.Contains("rejected due to an overlap", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -175,8 +187,8 @@ public class ReservationConfirmCancelTests : IDisposable
         var optionsB = new DbContextOptionsBuilder<ParkingDbContext>().UseSqlite($"Data Source={_dbPath}").Options;
         using var dbA = new ParkingDbContext(optionsA);
         using var dbB = new ParkingDbContext(optionsB);
-        var serviceA = new ReservationService(dbA, _clock, ApprovalWindow, NoShowGrace);
-        var serviceB = new ReservationService(dbB, _clock, ApprovalWindow, NoShowGrace);
+        var serviceA = new ReservationService(dbA, _clock, ApprovalWindow, NoShowGrace, new TestLogger<ReservationService>());
+        var serviceB = new ReservationService(dbB, _clock, ApprovalWindow, NoShowGrace, new TestLogger<ReservationService>());
 
         var taskA = serviceA.ConfirmReservationAsync(draftA.Id, userId: 1);
         var taskB = serviceB.ConfirmReservationAsync(draftB.Id, userId: 1);
@@ -272,7 +284,7 @@ public class ReservationConfirmCancelTests : IDisposable
             .UseSqlite($"Data Source={_dbPath}")
             .Options;
         using var cancelDb = new ParkingDbContext(options);
-        var cancelService = new ReservationService(cancelDb, _clock, ApprovalWindow, NoShowGrace);
+        var cancelService = new ReservationService(cancelDb, _clock, ApprovalWindow, NoShowGrace, new TestLogger<ReservationService>());
 
         // Load the DRAFT into the cancelling request before Confirm persists.
         _ = await cancelDb.Reservations.FindAsync(draft.Id);

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ParkingReservation.Api.Contracts;
 using ParkingReservation.Api.Data;
 using ParkingReservation.Api.Domain;
@@ -170,15 +171,21 @@ public class ApiEndpointTests : IAsyncLifetime
 public sealed class ApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbPath;
+    private readonly ILoggerProvider? _loggerProvider;
 
-    public ApiFactory(string dbPath)
+    public ApiFactory(string dbPath, ILoggerProvider? loggerProvider = null)
     {
         _dbPath = dbPath;
+        _loggerProvider = loggerProvider;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
+        if (_loggerProvider is not null)
+        {
+            builder.ConfigureLogging(logging => logging.AddProvider(_loggerProvider));
+        }
     }
 }
