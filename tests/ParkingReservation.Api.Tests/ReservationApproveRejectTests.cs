@@ -39,7 +39,7 @@ public class ReservationApproveRejectTests : IDisposable
         _db.SaveChanges();
         _areaId = area.Id;
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, ApprovalWindow, NoShowGrace);
+        _service = new ReservationService(_db, _clock, ApprovalWindow, NoShowGrace, new TestLogger<ReservationService>());
     }
 
     private async Task<ParkingSpot> AddApprovalSpotAsync(bool isActive = true)

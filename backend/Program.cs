@@ -34,9 +34,16 @@ var approvalWindow = TimeSpan.FromHours(builder.Configuration.GetValue("Reservat
 var noShowGrace = TimeSpan.FromMinutes(builder.Configuration.GetValue("Reservations:NoShowGraceMinutes", 15.0));
 builder.Services.AddScoped(sp =>
     new ReservationService(
-        sp.GetRequiredService<ParkingDbContext>(), sp.GetRequiredService<IClock>(), approvalWindow, noShowGrace));
+        sp.GetRequiredService<ParkingDbContext>(),
+        sp.GetRequiredService<IClock>(),
+        approvalWindow,
+        noShowGrace,
+        sp.GetRequiredService<ILogger<ReservationService>>()));
 
 var app = builder.Build();
+
+app.UseMiddleware<DatabaseFailureLoggingMiddleware>();
+app.Logger.LogInformation("Parking reservation API started.");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
