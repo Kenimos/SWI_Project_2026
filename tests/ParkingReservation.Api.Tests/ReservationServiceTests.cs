@@ -40,7 +40,11 @@ public class ReservationServiceTests : IDisposable
         // while availability ignored the current time; with BR-08 (v0.3) a fixture dated in
         // the past would be a no-show and would stop blocking, so the real clock is gone.
         _service = new ReservationService(
-            _db, new FakeClock { UtcNow = FixtureNow }, TimeSpan.FromHours(24), NoShowGrace);
+            _db,
+            new FakeClock { UtcNow = FixtureNow },
+            TimeSpan.FromHours(24),
+            NoShowGrace,
+            new TestLogger<ReservationService>());
     }
 
     private async Task<ParkingSpot> AddSpotAsync(ParkingSpotType type = ParkingSpotType.Standard)

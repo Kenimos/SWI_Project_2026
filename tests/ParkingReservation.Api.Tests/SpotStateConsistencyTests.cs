@@ -39,7 +39,7 @@ public class SpotStateConsistencyTests : IDisposable
         _db.SaveChanges();
         _areaId = area.Id;
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24), NoShowGrace);
+        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24), NoShowGrace, new TestLogger<ReservationService>());
     }
 
     private async Task<int> NewSpotAsync(bool requiresApproval = false)

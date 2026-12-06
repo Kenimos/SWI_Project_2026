@@ -28,7 +28,7 @@ public class ParkingAreaAndSpotStateTests : IDisposable
             new User { Id = 9, Role = UserRole.Approver });
         _db.SaveChanges();
         _clock = new FakeClock { UtcNow = Now };
-        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24), NoShowGrace);
+        _service = new ReservationService(_db, _clock, TimeSpan.FromHours(24), NoShowGrace, new TestLogger<ReservationService>());
     }
 
     [Fact]

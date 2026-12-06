@@ -4,6 +4,7 @@
 > Methods C and D are prepared by Robin Tokarský; methods A and B by Marek Šikula. Section 0 is shared by all four.
 
 Product version this plan is written against: tag `v0.3.0` (Specification Baseline v0.3, BR-01 to BR-08, OP-01 to OP-07).
+Plan version: `C11-prep-1` (preparation only; re-check the product baseline and record the exact build/commit before C12).
 
 ---
 
@@ -25,11 +26,87 @@ Product version this plan is written against: tag `v0.3.0` (Specification Baseli
 
 ## A — Observed user tasks
 
-*Owner: Marek Šikula. To be filled in for C11.*
+*Owner: Marek Šikula.*
+
+**Validation question:** Can a proxy Driver and a proxy Approver complete two realistic goals using only the ordinary documentation and Swagger, and can we distinguish what they believe happened from the persisted product state?
+
+**Participants and procedure:** Run each task as a separate session with a fresh migrated database and the shared seed. Recruit a proxy for the stated role; if the same person performs both tasks, reset the database and brief the role again between tasks. The observer may repeat the task card but must not name endpoints, request fields, or the expected state. If the participant is stuck, allow one neutral prompt (“What would you try next?”), record it, and give no procedural hint. Stop when the participant declares the goal complete or asks to stop.
+
+### Participant cards — A
+
+**A1 — Driver**
+
+> You will visit this car park in an electric car from **[T0 + 60 minutes]** to **[T0 + 120 minutes]**. Find a suitable place to park and arrange things so you can rely on it for that visit.
+
+Fill in the actual date and UTC times from session start `T0` before handing over the card. Do not tell the participant which spot to choose, which operation to use, or what state to look for.
+
+**A2 — Approver**
+
+> Spot 3 has a fault and must not be used while maintenance is arranged. Update the parking information and find out what parking options remain for **[T0 + 60 minutes]** to **[T0 + 120 minutes]**.
+
+Use the shared fresh seed with Spot 3 free and no reservations. The card states the operational goal but does not name the state-changing endpoint or the expected API response.
+
+### Private protocol — A
+
+| Item | A1 — Driver | A2 — Approver |
+|---|---|---|
+| Starting conditions | Fresh migrated database; shared seed; all spots free; active Driver; EV-charging spot available. | Fresh migrated database; shared seed; all spots free; active Approver; Spot 3 is the maintenance target. |
+| Predeclared task success | The participant identifies an EV-charging spot, creates the reservation for the stated interval, gets it to `CONFIRMED`, and can explain from the ordinary interface why they believe it is held. | The participant makes Spot 3 unavailable and identifies the remaining options for the stated interval using the ordinary interface. |
+| Independent product-state readback | Query the reservation row for the participant's reservation ID and verify `UserId`, EV spot, UTC interval and `Confirmed`; make a fresh availability request for that spot/window and verify `available: false`. | Query Spot 3 and verify `OutOfService`; make a fresh area-availability request for the interval and verify Spot 3 is not available while the remaining spot states/availability match the response. |
+| Evidence to capture | Participant's declared completion and belief about whether the spot is held; ordered actions; errors; assistance; elapsed time; reservation ID; database and availability readback. | Participant's declared completion and belief about whether Spot 3 can be used; ordered actions; errors; assistance; elapsed time; database and area-availability readback. |
+| Result | `NOT RUN` | `NOT RUN` |
+
+Use the observation form below separately for each task. Record action timestamps relative to task start (elapsed seconds), the participant's own words where they state an expectation, visible errors, and every observer intervention. Measure time from the first product action to the participant's declaration of completion; it is descriptive, not a speed score. Keep task completion, participant belief, and technical readback as separate fields. A participant who says “done” is not counted as technically successful unless the independent readback satisfies the criteria above.
+
+| Task | Elapsed time | Actions in order | Errors / recovery | Assistance given | Participant's stated expectation / completion belief | Actual-state readback |
+|---|---|---|---|---|---|---|
+| A1 | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` |
+| A2 | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` |
+
+**Interpretation fixed in advance:** mark the observed task outcome as goal completed, partially completed, or not completed; report the count of errors and interventions and elapsed time without treating any one measure as a population success rate. Separately mark belief/readback as aligned or mismatched. For A1, a belief that parking is secured while the row is still `DRAFT` or availability is `true` is a mismatch. For A2, a belief that Spot 3 is closed while it remains available is a mismatch. Preserve unexpected outcomes and exact participant statements rather than redefining the criteria after the session.
+
+**Limits:** Two proxy tasks in a Swagger interface reveal friction and task completion only in these settings; they do not estimate success for all drivers or managers. A participant can be unfamiliar with API tooling, and a failure may reflect Swagger rather than the parking domain. The Approver task does not test the approval workflow, check-in/out, concurrency, or no-show timing.
 
 ## B — Structured interview and use
 
-*Owner: Marek Šikula. To be filled in for C11.*
+*Owner: Marek Šikula.*
+
+**Validation question:** What information and mental model does a proxy Driver bring to making a parking request, and does using the product leave them believing a spot is secured when the persisted state says otherwise?
+
+**Participant and procedure:** Use a proxy Driver, the ordinary README and Swagger interface, and a fresh migrated database with the shared seed. First ask the five open-ended questions below, in order, without explaining product behavior or correcting assumptions. Record answers verbatim where possible and keep interviewer interpretation separate. Then give the probe card. Before the participant acts, record their expectation of what will count as “arranged”; during use, note their expectation after each action and their declared completion belief. Do not reveal the database query, API oracle, or expected state. After their belief is recorded, independently verify product state using the database and a fresh availability request.
+
+### Interview questions — B
+
+1. What information would you look for before choosing where to park for a visit?
+2. How would you decide which spot and time period suit that visit?
+3. What do you expect a parking system to do after you submit a request?
+4. What would tell you that a spot is actually held for you?
+5. If your visit changed after you made a request, what would you expect to be able to do?
+
+Ask each question as written; neutral follow-ups may clarify a participant's own words (“What do you mean by that?” / “Can you tell me more?”). Do not suggest a feature or answer. The five questions are exploratory prompts, not a quiz.
+
+### Practical probe card — B
+
+> You plan to visit this car park from **[T0 + 60 minutes]** to **[T0 + 120 minutes]**. Arrange a place to park for that visit. Tell me when you believe the arrangement is complete and what makes you think so.
+
+Fill in actual UTC times from `T0`. Use an available Standard spot so the probe focuses on the ordinary request/confirmation flow, not EV eligibility or approval.
+
+### Private protocol and evidence — B
+
+| Stage | Record before seeing the independent readback |
+|---|---|
+| Five answers | `NOT RUN` — verbatim response or close note for each question; code only the themes below, not participant identity. |
+| Before probe | `NOT RUN` — participant's expectation of what “arranged” means and what evidence they expect to see. |
+| During probe | `NOT RUN` — ordered actions, errors, participant expectations stated during use, assistance, elapsed time. |
+| Completion belief | `NOT RUN` — whether the participant says the spot is held, and the reason they give. |
+| Independent readback | `NOT RUN` — reservation ID/state/spot/interval from a separate database read and availability from a fresh request. |
+| Interpretation | `NOT RUN` — expectations aligned or mismatched with the actual `Confirmed` state and `available: false` result; note any uncertainty separately. |
+
+Predeclared coding themes: information needed to choose; criteria for a suitable spot/time; mental model of submitting a request; evidence of a binding confirmation; expectations when plans change. Do not force an answer into a theme if it does not fit. The practical probe is **aligned** only when the participant's completion belief matches the independently verified outcome; report a mismatch if they believe a `DRAFT` is secured or the spot is still available. Interview answers describe needs and expectations but do not prove that the product implements them. Do not assign an overall PASS/FAIL to interview opinions.
+
+Keep notes under a session code, not a participant's name. Do not record audio/video or collect personal details for this preparation; any future recording would require separate consent. Store answers, probe observations, and technical readback as distinct evidence.
+
+**Limits:** A proxy Driver's stated needs are not representative customer requirements. Retrospective or hypothetical answers can differ from behavior. The probe tests one Standard-spot workflow once; it does not validate approval, EV/disabled eligibility, cancellation, no-show handling, operational management, load, or long-term use. Swagger usability can confound findings, and interview statements alone cannot establish functional correctness.
 
 ---
 
@@ -108,6 +185,6 @@ A twenty-minute simulation with a shortened grace period is not production opera
 - [x] The plan is stored under an identifiable version — tag `v0.3.0`.
 - [x] **Actual results are empty (`NOT RUN`).**
 
-Methods A and B still need to be filled in by their owner before this checklist is complete for the whole document.
+Methods A and B are prepared by Marek Šikula; all participant observations, interview answers and actual-state outcomes remain `NOT RUN` for C12.
 
 **Method or methods that will actually be executed in C12:** to be confirmed by the teacher.
