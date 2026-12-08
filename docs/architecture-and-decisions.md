@@ -43,6 +43,20 @@
 
 **Status:** Implemented as a lazy access-time policy with a 24-hour configuration placeholder. A production timer/scheduler and final business duration remain open decisions.
 
+## ADR-006: Authoritative reservation allocation (C03)
+
+*Template form added on 8 Dec 2026; the decision itself was taken in C03 and is quoted unchanged in "C03 — Architecture Evidence" below.*
+
+**Context:** BR-02 forbids two overlapping `CONFIRMED` reservations of one spot, and REQ-04 requires that of concurrent conflicting confirmations at most one wins. Future pressure Q (C01) expects bursts of concurrent attempts on a few spots. The AS-IS code made the decision in `ReservationService` under a per-spot in-memory lock (`SpotLocks`, ADR-004).
+
+**Decision:** `ReservationService` stays the single owner of every lifecycle transition, and `SpotLocks` stays the consistency boundary for the current single-instance deployment.
+
+**Alternatives considered:** A — application-process serialization (chosen); B — database-authoritative allocation (transaction + constraint strategy, locks only an optimization). The walkthrough of one scenario through both is in "C03 completion — E3" below.
+
+**Consequences:** simple, verified by tests (concurrent confirmation, Confirm/Cancel race); the conformance script enforces the single owner. The invariant does **not** hold across several application instances (RISK-01).
+
+**Reconsider when:** a second application instance, horizontal scaling or a shared database with other writers is planned; then option B with a cross-instance concurrency test becomes the precondition.
+
 ## ADR-007: Parking spot state and occupancy (v0.2.1)
 
 **Decision:** `ParkingSpot.State` stores only the operational and physical state (`Free`, `Occupied`, `OutOfService`). `IsActive` is not a separate column but a derived property `State != OutOfService` (BR-06). `Reserved` is not stored: availability and the reported state for an interval are computed from `CONFIRMED` reservations by one method, `IsSpotAvailableAsync`, for both OP-02 and the area. Occupancy is bound to a specific reservation through `Reservation.CheckedInAt` (BR-07). Check-out moves the reservation to `Completed`. Check-in/out and spot operability changes run under the same `SpotLocks` lock as Confirm.
@@ -193,3 +207,239 @@ sequenceDiagram
 	end
 	S->>L: release lock
 ```
+
+## C03/C05 completion — views required by the assignments (added 8 Dec 2026)
+
+*These views were required by the C03 and C05 assignments but were missing (finding of the team's pre-submission check of 8 Dec 2026). They describe the **current** design at commit `d4121ed` (Specification Baseline v0.3); the historical AS-IS of C03 stays in "Part A" above. Letters refer to the steps of the C03 assignment.*
+
+### C1 — Domain class model
+
+```mermaid
+classDiagram
+    class ParkingArea {
+        Id
+        Name
+        Address
+        Type : ParkingAreaType
+        OpeningHours
+        PricingPolicy
+    }
+    class ParkingSpot {
+        Id
+        Type : ParkingSpotType
+        State : ParkingSpotState
+        RequiresApproval : bool
+        IsActive : bool (derived)
+    }
+    class Reservation {
+        Id
+        StartTime
+        EndTime
+        State : ReservationState
+        PendingApprovalSince
+        CheckedInAt
+    }
+    class User {
+        Id
+        Role : UserRole
+        IsActive : bool
+    }
+    ParkingArea "1" --> "*" ParkingSpot : contains
+    ParkingSpot "1" --> "*" Reservation : is reserved by
+    User "1" --> "*" Reservation : creates (Driver)
+```
+
+`ParkingSpotState`: `Free`, `Occupied`, `OutOfService` stored; `Reserved` only derived (BR-07). `ReservationState`: `Draft`, `PendingApproval`, `Confirmed`, `Cancelled`, `Rejected`, `Expired`, `Completed`, `NoShow`.
+
+### G1 — System context
+
+```mermaid
+flowchart LR
+    Driver((Driver)) -->|create, check availability, confirm, cancel| System[Parking Reservation System<br/>HTTP API]
+    Approver((Approver / parking manager)) -->|approve/reject, manage areas and spots, check-in/out| System
+    System -->|EF Core| DB[(SQLite database file)]
+    System -.->|not integrated, boundary only| NS[Notification Service]
+    CI[GitHub Actions CI] -.->|build, test, conformance| System
+```
+
+### G3 — Ownership of the state transitions
+
+| Transition (statechart 3b / spot diagram, spec section 6) | Owner (method) | Guard, decided in the owner | Serialization |
+|---|---|---|---|
+| `[none] → DRAFT` | `ReservationService.CreateReservationAsync` | active Driver, `start < end`, spot exists, BR-04 | none needed (no allocation) |
+| `DRAFT → CONFIRMED` / `→ PENDING_APPROVAL` | `ConfirmReservationAsync` | owner Driver, `now < start`, spot active, BR-05, BR-02 via `HasBlockingOverlapAsync` | `SpotLocks` of the spot |
+| `PENDING_APPROVAL → CONFIRMED / REJECTED / EXPIRED` | `ApproveReservationAsync`, `RejectReservationAsync` | active Approver, REQ-06/07/08 | `SpotLocks` |
+| `DRAFT / CONFIRMED / PENDING_APPROVAL → CANCELLED` | `CancelReservationAsync` | owner Driver, `now < start`, stale-read conflict (F1) | `SpotLocks` |
+| `CONFIRMED → NO_SHOW` | `CheckInAsync` (lazy, BR-08) | `now ≥ start + G`, not checked in | `SpotLocks` |
+| `CONFIRMED → COMPLETED`, spot `OCCUPIED → FREE` | `CheckOutAsync` | checked in, spot `Occupied` | `SpotLocks` |
+| spot `FREE → OCCUPIED` | `CheckInAsync` | `start ≤ now < start + G`, spot `Free` | `SpotLocks` |
+| spot `FREE ⇄ OUT_OF_SERVICE` | `SetSpotOutOfServiceAsync`, `RestoreSpotAsync` | active Approver, source state (REQ-10) | `SpotLocks` |
+
+No other class assigns `State`; `scripts/check-architecture-conformance.sh` enforces it in CI.
+
+### G4 — Runtime and deployment
+
+```mermaid
+flowchart TB
+    subgraph Host["One host (developer machine / CI runner)"]
+        subgraph Proc["ASP.NET Core process (Kestrel, .NET 8)"]
+            MW[DatabaseFailureLoggingMiddleware] --> EP[Minimal API endpoints<br/>Program.cs]
+            EP --> RS[ReservationService<br/>scoped per request]
+            RS --> SL[SpotLocks<br/>static, in-memory]
+            RS --> CK[IClock = SystemClock]
+            RS --> CTX[ParkingDbContext<br/>scoped]
+        end
+        CTX --> F[(parking.db<br/>SQLite file)]
+        LOG[Console log, UTC timestamps]
+        Proc --> LOG
+    end
+```
+
+One process and one database file. `SpotLocks` lives in that process's memory, which is why ADR-006 holds only for a single instance.
+
+### E3 — One significant scenario through both alternatives
+
+Scenario: two Drivers confirm overlapping reservations R1 and R2 of spot S at the same moment.
+
+| Step | Alternative A — process lock (chosen) | Alternative B — database-authoritative |
+|---|---|---|
+| 1 | both requests reach `ConfirmReservationAsync` | both requests reach the service |
+| 2 | the first takes `SpotLocks[S]`, the second waits | both open a transaction |
+| 3 | first: reload, no overlap, `CONFIRMED`, commit, release | both check overlap; the database constraint/serializable transaction lets only one commit |
+| 4 | second: reload, `HasBlockingOverlapAsync` finds R1, `409 overlap`, R2 stays `DRAFT` | the loser gets a constraint violation, mapped to `409 overlap` |
+| Two instances | **fails**: each instance has its own lock, both may commit | holds: the database decides |
+| Cost | none beyond the lock; verified by `ReservationConfirmCancelTests` concurrency test | provider-specific interval constraint or serializable isolation, retry and error mapping |
+
+### H1 — Design sequence: Confirm Reservation
+
+```mermaid
+sequenceDiagram
+    actor Driver
+    participant API as Endpoint ConfirmReservation
+    participant S as ReservationService
+    participant L as SpotLocks
+    participant C as IClock
+    participant DB as ParkingDbContext
+    Driver->>API: POST /reservations/{id}/confirm {userId}
+    API->>S: ConfirmReservationAsync(id, userId)
+    S->>DB: find reservation, IsReservationOwnerDriverAsync
+    alt not found / not owner
+        S-->>API: NotFound / Unauthorized
+    else
+        S->>L: Get(spotId).WaitAsync()
+        S->>DB: reload reservation (state after the lock)
+        S->>C: UtcNow
+        alt state ≠ DRAFT / now ≥ start / spot inactive
+            S-->>API: InvalidState / TooLate / SpotInactive
+        else spot.RequiresApproval
+            S->>DB: state = PENDING_APPROVAL, SaveChanges
+            S-->>API: Ok(PendingApproval)
+        else HasBlockingOverlapAsync (BR-02, BR-08)
+            S-->>API: Overlap (log Warning)
+        else
+            S->>DB: state = CONFIRMED, SaveChanges
+            S-->>API: Ok(Confirmed) (log Information)
+        end
+        S->>L: Release()
+    end
+    API-->>Driver: 200 / 401 / 404 / 409
+```
+
+### H2 — Design class diagram
+
+```mermaid
+classDiagram
+    class Program {
+        <<minimal API endpoints>>
+        +MapPost /reservations ...
+    }
+    class ReservationService {
+        -ParkingDbContext db
+        -IClock clock
+        -TimeSpan approvalWindow
+        -TimeSpan noShowGrace
+        -ILogger logger
+        +CreateReservationAsync()
+        +CheckAvailabilityAsync()
+        +ConfirmReservationAsync()
+        +CancelReservationAsync()
+        +ApproveReservationAsync()
+        +RejectReservationAsync()
+        +CheckInAsync()
+        +CheckOutAsync()
+        +CheckAreaAvailabilityAsync()
+        -HasBlockingOverlapAsync()
+        -GetSpotStateForIntervalAsync()
+    }
+    class IClock {
+        <<interface>>
+        +UtcNow
+    }
+    class SystemClock
+    class SpotLocks {
+        <<static>>
+        +Get(spotId) SemaphoreSlim
+    }
+    class ParkingDbContext
+    class DatabaseFailureLoggingMiddleware
+    Program --> ReservationService : calls
+    ReservationService --> IClock
+    SystemClock ..|> IClock
+    ReservationService --> SpotLocks
+    ReservationService --> ParkingDbContext
+    Program ..> DatabaseFailureLoggingMiddleware : registers
+```
+
+### I — Cross-view check
+
+| Pair of views | Consistent? | Note |
+|---|---|---|
+| Statechart 3b ↔ G3 ownership | yes | every transition of 3b and of the spot diagram has exactly one owner method |
+| G3 ↔ code | yes | conformance script passes; no `State` assignment outside `ReservationService` |
+| H1 sequence ↔ activity 3d ↔ code | yes | same order of checks as `ConfirmReservationAsync`; 3d has no BR-08 note, because BR-08 changes only the predicate, not the flow |
+| G4 runtime ↔ ADR-006 | yes | single process, in-memory lock; the limit is the same in both |
+| C1 domain model ↔ spec | yes | `RESERVED` shown as derived, matching BR-07 |
+| G1 context ↔ Project Frame | partly | Notification Service is a boundary only, not integrated (known limitation) |
+
+### C05 completion — focused unit view, algorithm and DD ↔ code
+
+Focused view of the unit (`ReservationService`, Confirm/Cancel): the collaborators are exactly those of H2 — `SpotLocks`, `IClock`, `ParkingDbContext`; results are typed records `ConfirmReservationResult` / `CancelReservationResult` with error enums `ConfirmReservationError {NotFound, Unauthorized, InvalidState, TooLate, SpotInactive, Overlap}` and `CancelReservationError {NotFound, Unauthorized, TooLate, Conflict, InvalidState}`.
+
+**Algorithm — blocking predicate** (`HasBlockingOverlapAsync`, BR-01, BR-02, BR-08):
+
+```text
+blocks(r, [start, end)) :=
+    r.SpotId = spot
+    and r.State = CONFIRMED
+    and (r.CheckedInAt is set  or  r.StartTime > now - G)   -- BR-08: not a no-show yet
+    and r.StartTime < end and start < r.EndTime              -- BR-01 half-open overlap
+```
+
+**Decision table — Confirm** (first matching row wins; checks after the lock use the reloaded state):
+
+| Reservation exists | Caller is owner Driver | State | now < start | Spot active | RequiresApproval | Blocking overlap | Result |
+|---|---|---|---|---|---|---|---|
+| no | – | – | – | – | – | – | `NotFound` |
+| yes | no | – | – | – | – | – | `Unauthorized` |
+| yes | yes | ≠ DRAFT | – | – | – | – | `InvalidState` |
+| yes | yes | DRAFT | no | – | – | – | `TooLate` |
+| yes | yes | DRAFT | yes | no | – | – | `SpotInactive` |
+| yes | yes | DRAFT | yes | yes | yes | – | `PENDING_APPROVAL` |
+| yes | yes | DRAFT | yes | yes | no | yes | `Overlap` |
+| yes | yes | DRAFT | yes | yes | no | no | `CONFIRMED` |
+
+**DD decisions left to the code:** exact HTTP status codes and error strings (`Program.cs`), logging wording, the EF query shape of the predicate (rewritten as `StartTime > now - G` to avoid date arithmetic in SQL).
+
+**DD ↔ code consistency:**
+
+| DD element | Code | Consistent |
+|---|---|---|
+| Owner check before the lock, state checks after reload | `ConfirmReservationAsync`, `CancelReservationAsync` | YES |
+| Per-spot serialization | `SpotLocks.Get(spotId)` in Confirm, Cancel, Approve, Reject, check-in/out, OUT_OF_SERVICE | YES |
+| Blocking predicate as above | `HasBlockingOverlapAsync` | YES |
+| Stale Cancel after Confirm → `Conflict` | `stateBeforeLock` comparison in `CancelReservationAsync` | YES |
+| Typed results, no exceptions for business outcomes | `ReservationResults.cs` | YES |
+| Lock across instances | not designed (ADR-006) | PARTLY — documented limit |
+
+**Test level rationale:** `Confirm_rejected_when_overlaps_existing_confirmed_reservation` is a component test (service + real SQLite file), because the rule lives in the query against persisted rows and a mock would not exercise it. `Reservation_state_change_is_persisted` is an integration test (two separate `DbContext` instances), because its claim is about what is committed, not about the in-memory entity.
+
