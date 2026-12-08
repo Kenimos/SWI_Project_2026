@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using ParkingReservation.Api.Services;
 
@@ -48,6 +49,26 @@ public class OperationalLoggingTests
         Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Error, entry.Level);
         Assert.Contains("Database write failure", entry.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("private database detail", entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact] // C10 review of PR #8: the failure log names the operation, still without ids from the path
+    public async Task Database_failure_log_names_the_operation_without_the_concrete_path()
+    {
+        var logger = new TestLogger<DatabaseFailureLoggingMiddleware>();
+        var context = new DefaultHttpContext();
+        context.Request.Method = "POST";
+        context.Request.Path = "/reservations/42/confirm";
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask,
+            new EndpointMetadataCollection(new EndpointNameMetadata("ConfirmReservation")), "confirm"));
+        var middleware = new DatabaseFailureLoggingMiddleware(
+            _ => Task.FromException(new SimulatedDatabaseException("private database detail")),
+            logger);
+
+        await Assert.ThrowsAsync<SimulatedDatabaseException>(() => middleware.InvokeAsync(context));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Contains("ConfirmReservation", entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("42", entry.Message, StringComparison.Ordinal);
     }
 
     private sealed class SimulatedDatabaseException(string message) : DbException(message);

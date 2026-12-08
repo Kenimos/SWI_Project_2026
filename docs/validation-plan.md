@@ -60,7 +60,7 @@ Use the observation form below separately for each task. Record action timestamp
 
 | Task | Elapsed time | Actions in order | Errors / recovery | Assistance given | Participant's stated expectation / completion belief | Actual-state readback |
 |---|---|---|---|---|---|---|
-| A1 | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` |
+| A1 | executed 8 Dec 2026, see *C12 — Executed validation*: ~7 min, gave up | opened parking areas/spots operations without understanding them → `GET /parking-spots/{spotId}/availability` for 10:00–11:00 → `available: true` → stopped | could not find out which spot is for an electric car; no recovery | none recorded | "I can park there in that time, but I cannot find out whether it is an EV spot"; did **not** claim the spot was secured | 0 reservations in the database → aligned with the belief |
 | A2 | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` | `NOT RUN` |
 
 **Interpretation fixed in advance:** mark the observed task outcome as goal completed, partially completed, or not completed; report the count of errors and interventions and elapsed time without treating any one measure as a population success rate. Separately mark belief/readback as aligned or mismatched. For A1, a belief that parking is secured while the row is still `DRAFT` or availability is `true` is a mismatch. For A2, a belief that Spot 3 is closed while it remains available is a mismatch. Preserve unexpected outcomes and exact participant statements rather than redefining the criteria after the session.
@@ -188,3 +188,45 @@ A twenty-minute simulation with a shortened grace period is not production opera
 Methods A and B are prepared by Marek Šikula; all participant observations, interview answers and actual-state outcomes remain `NOT RUN` for C12.
 
 **Method or methods that will actually be executed in C12:** to be confirmed by the teacher.
+
+---
+
+## C12 — Executed validation
+
+**Method and question.** Method **A, task A1 (Driver)** only. Question: can a proxy Driver, using only the ordinary interface (Swagger) and README, secure a suitable spot for a visit? A1 was chosen because it exercises the functionality declared complete in `SUBMISSION.md` (Confirm Reservation) and is the shortest prepared protocol (section A above). A2 and methods B–D were not executed.
+
+**Execution.**
+- Date: 8 Dec 2026, about 10:46 Prague time (first request in the application log at 09:46:55 UTC); observer Jan Ječmínek.
+- Tested version: commit `44cc6db` (branch `final/submission-prep`, PR #9), run locally per README section 7 in the Development environment (Swagger UI at `/swagger`).
+- Fixture: fresh database created by the migrations, the shared seed of section 0 (area 1 "Garage A"; spot 1 `Standard`, spot 2 `EvCharging`, spot 3 `Standard` with `RequiresApproval`; Driver 1, Approver 9), no reservations.
+- Participant: **P1**, a person outside the team who had never seen the application, acting as a proxy Driver; agreed to take part; no personal data recorded.
+- Participant materials: the A1 card in Czech — *"You are a driver with user number 1. Tomorrow (9 Dec 2026) you will arrive at this car park in an electric car from 10:00 to 11:00 (Prague time). Find a suitable place and arrange it so that you can rely on it."* — plus a generic explanation of how Swagger is operated (expand an operation, *Try it out*, *Execute*) and the README link. No endpoint, field or expected state was named.
+- **Protocol amendment, recorded before the session:** the card uses a fixed window on the next day instead of times relative to `T0`, because A1 does not cross the no-show deadline; the shortened grace period of section 0 was therefore not needed.
+
+**Results.**
+
+| Item | Observed |
+|---|---|
+| Actions | P1 did not understand what *parking-areas* and *parking-spots* mean; then tried a `GET` on parking spots "to see what can be chosen", found that there is no operation listing spots with their category, and used `GET /parking-spots/{spotId}/availability` for 10:00–11:00, which returned `available: true` |
+| Errors / recovery | no request error; the blocking problem was that P1 could not tell which spot is for an electric car; P1 did not find a way forward |
+| Assistance | none recorded by the observer |
+| Time | about 7 minutes from the first action until P1 gave up |
+| Completion | **not completed** — no reservation was created, so neither Create nor Confirm was reached |
+| Participant belief | P1 knew the spot was free in that time, but said he could not find out whether it is an EV spot; he did **not** claim the parking was secured |
+| Independent readback (8 Dec 2026, 09:52 UTC) | `SELECT count(*) FROM Reservations` → **0**; all spots `Free`. A fresh `GET /parking-areas/1/availability` for the window lists spot 2 as `EvCharging`, `available: true` |
+| Belief vs. state | **aligned** — no claim of a reservation, and none exists |
+
+**Findings.**
+1. **The information existed but could not be discovered.** The spot type is returned by `GET /parking-areas/{areaId}/availability`, but nothing in the interface tells a driver which area ids exist (there is no operation listing areas or spots), and an operation called *availability* does not suggest it also lists the spots and their types. The claim *"a Driver can find a suitable spot and reserve it"* is **not supported** for an API-only user.
+2. **Domain terms are not explained in the interface.** *Parking area* vs. *parking spot* meant nothing to P1; the Swagger operations carry no descriptions and Driver and Approver operations are mixed in one list.
+3. **The README is written for developers** (seeding through `sqlite3`, migrations), not for a driver; it did not help P1 find the area or the spot types.
+4. What worked: P1 understood and used the per-spot availability check without help and read its result correctly.
+5. The declared functionality, Confirm Reservation, was **not reached** in this session, so C12 gives no user-level evidence for or against it; its evidence remains the verification and the C08/C10 runs.
+
+**Decision.**
+- Keep: the reservation rules and the per-spot availability operation; P1 used it correctly.
+- Change (proposed, not implemented before submission — a follow-up change request): (a) a read operation listing areas and spots with their type, or making area availability the documented starting point; (b) Swagger summaries/descriptions and grouping of operations by role (Driver / Approver); (c) a short driver-oriented "how to book a spot" section in the README.
+- Investigate next: repeat A1 with a new participant after the change, and run A2 or method C to reach Confirm.
+
+**Limitations.** One proxy participant, not a real driver; a single short session. The interface is Swagger, so part of the difficulty belongs to the tooling, not to the parking domain — the result says nothing about a future product UI. The observer notes and the time are approximate (taken by hand). Only A1 was run: A2, B, C and D remain prepared but `NOT RUN`, and nothing here tests approval, check-in/out, concurrency or no-show. A failed task does not mean the underlying operations are wrong — they are verified separately by tests and executed runs.
+

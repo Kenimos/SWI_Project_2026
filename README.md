@@ -303,7 +303,7 @@ The frontend is not addressed yet. The `frontend/` folder is a placeholder; tech
 - [x] 1 external/system boundary *(defined in the Project Frame — Notification Service)*
 - [x] complete Project Frame *(`docs/intent-and-change.md`)*
 - [x] 1 Q/C/R/L future pressure *(`docs/intent-and-change.md`, category Q)*
-- [x] 1 reviewed and integrated change *(PR #3 `C04_and_others`, reviewed and merged by Robin Tokarský, merge commit `39b934a`)*
+- [x] 1 reviewed and integrated change *(PR #2 `feature/c01-spike-persistence`, formally approved on GitHub by Robin Tokarský and merged on 20 Sep 2026; PR #3 was merged by Robin too, but without a recorded GitHub review)*
 - [x] 1 executed engineering spike *(variant A — Persistence, issue #1)*
 - [x] spike evidence + decision *(`docs/evidence-and-evolution.md`)*
 - [x] defined CP1 walking skeleton
