@@ -347,6 +347,10 @@ public class ReservationService
 
             if (overlaps)
             {
+                _logger.LogWarning(
+                    "Reservation approval rejected due to an overlap for reservation {ReservationId} on spot {SpotId}.",
+                    reservation.Id,
+                    reservation.SpotId);
                 return ApproveReservationResult.Fail(ApproveReservationError.Overlap);
             }
 
