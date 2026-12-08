@@ -1,6 +1,6 @@
 # Final project submission / Závěrečné odevzdání
 
-> **DRAFT (8 Dec 2026).** Items marked **TODO** must be filled or confirmed by the team before the ZIP is made: exercise group, student IDs, the final tag, C12, the C07 status report and our C06 assessment of another team.
+> **DRAFT (8 Dec 2026).** Items marked **TODO** must be filled or confirmed by the team before the ZIP is made: exercise group, student IDs, the final tag, the C07 status report and our C06 assessment of another team.
 
 ## 1. Identification / Identifikace
 
@@ -40,7 +40,7 @@
 | Actual implementation and persistent state handling | `backend/Services/ReservationService.cs` `ConfirmReservationAsync`, `HasBlockingOverlapAsync`; `backend/Services/SpotLocks.cs`; `backend/Data/ParkingDbContext.cs` (state stored as text) |
 | Verification cases (positive + relevant negative/boundary) | `tests/ParkingReservation.Api.Tests/ReservationConfirmCancelTests.cs` (success, overlap, touching boundary, inactive spot, too late, concurrent confirmations, stale Cancel); `NoShowTests.cs` (TC-C09-04/05) |
 | Executed test results / oracle / tested version | CI runs at https://github.com/Kenimos/SWI_Project_2026/actions/workflows/ci.yml; `docs/evidence-and-evolution.md` TC-C08-01/02 (expected before run, SQLite readback), C09 release record (74/74 on `998a1c8`), C10 table (on `d4121ed`); final run on the submitted tag: **TODO** |
-| Related findings, changes and relevant operational/validation evidence | C06 F1 (`docs/REPORT.md`, disposition in evidence); internal audit D-01–D-10; CR-01 (`docs/intent-and-change.md`); C10 situations 1–2 (confirmation and rejected conflict); C12 **TODO** |
+| Related findings, changes and relevant operational/validation evidence | C06 F1 (`docs/REPORT.md`, disposition in evidence); internal audit D-01–D-10; CR-01 (`docs/intent-and-change.md`); C10 situations 1–2 (confirmation and rejected conflict); C12 (method A1): P1 did not reach Confirm — the spot type was not discoverable through the API, see `docs/validation-plan.md` "C12" |
 
 - Known limitations / unverified claims within this scope: BR-02 under concurrency holds only for one application instance (ADR-006, RISK-01); a forgotten check-in releases a spot that is physically taken (residual risk 7); no authentication — the caller states `userId` (RISK-03).
 
@@ -58,11 +58,11 @@
 | C09 — Change outcome, review, integration/regression, build/CI, clean checkout, release | `docs/evidence-and-evolution.md` "C09" (TC-C09-01–05, peer review, release record v0.3.0, clean checkout BLOCKED); `.github/workflows/ci.yml`; PR #6, #7. **TODO:** clean checkout of the final tag |
 | C10 — Four operational situations, observed outcomes and logs | `docs/evidence-and-evolution.md` "C10 — Four operational situations" (executed 8 Dec 2026 on `d4121ed`) and "Review of PR #8"; `README.md` §7 "Operational logging" |
 | C11 — All four validation plans A–D | `docs/validation-plan.md` (A, B Marek; C, D Robin) |
-| C12 — Executed validation, findings and conclusion | **TODO / gap:** not executed yet — needs a participant outside the team |
+| C12 — Executed validation, findings and conclusion | `docs/validation-plan.md` "C12 — Executed validation": method A, task A1, participant P1 outside the team, 8 Dec 2026, commit `44cc6db`; outcome **not completed** (P1 could not discover which spot is for an EV), readback 0 reservations; findings, decision and limits recorded |
 
 ## 5. Final engineering conclusion / Závěrečné technické zhodnocení
 
 - What can actually be delivered and demonstrated? The HTTP API with all four core operations, the approval workflow, spot management, check-in/out and the no-show rule, run locally per `README.md` §7. Evidence: the test suite (81 tests on `d4121ed`, green CI), executed examples with database readback (Evidence C02, TC-C08, C10) and the review records.
 - Most important engineering decision and its trade-off: ADR-006 — `ReservationService` as the single owner of every transition with a per-spot in-process lock; simple and verified, but not valid across instances (RISK-01). Second: CR-01 option A — lazy no-show detection without a background worker; a stored state may lag behind (residual risk 2).
-- What is still incomplete, failed, blocked or not verified? C12 validation (**TODO**); the C07 status report and our C06 assessment are missing from the repository; the clean checkout of `v0.3.0` is BLOCKED and the final tag has not been reproduced yet; no frontend (ADR-002); no authentication (RISK-03); no NuGet lock file (RISK-04); Notification Service not integrated; `RequiresApproval` only via the database.
+- What is still incomplete, failed, blocked or not verified? C12 showed that a driver using only Swagger could not discover which spot suits an electric car, so the user goal was not reached (follow-up change proposed, not implemented); the C07 status report and our C06 assessment are missing from the repository; the clean checkout of `v0.3.0` is BLOCKED and the final tag has not been reproduced yet; no frontend (ADR-002); no authentication (RISK-03); no NuGet lock file (RISK-04); Notification Service not integrated; `RequiresApproval` only via the database.
 - Release decision (READY / CONDITIONAL / HOLD): **TODO — release owner Robin Tokarský.** Current record: `v0.3.0` CONDITIONAL (`docs/evidence-and-evolution.md`, C09 release record); the final tag becomes READY only after an independent clean checkout of it passes.
